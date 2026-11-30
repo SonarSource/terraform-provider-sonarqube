@@ -15,6 +15,8 @@ BUG FIXES:
 
 * `sonarqube_quality_profile_editor`: the docs and the error for a refused plan now say that editors need the
   Enterprise plan. The Team plan does not permit them.
+* `sonarqube_quality_profile_editor`: on a plan that does not permit editors, a destroy with `-refresh=false` now
+  removes the resource from the state with a warning. Before, it failed.
 
 ## 0.1.0-alpha.6 (November 25, 2026)
 

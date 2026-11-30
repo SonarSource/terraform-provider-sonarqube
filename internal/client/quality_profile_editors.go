@@ -15,6 +15,10 @@ import (
 // not exist, or that the user is not a member of the organization any more.
 var ErrEditorNotFound = errors.New("the group or the user was not found in the organization")
 
+// ErrEditorPlanRefused reports that an editor call was refused, because the
+// plan of the organization does not permit quality profile editors.
+var ErrEditorPlanRefused = errors.New("the plan of the organization does not permit quality profile editors")
+
 // editorCalls are the web services and parameters of one kind of editor.
 type editorCalls struct {
 	add, remove, search, param string
@@ -131,8 +135,8 @@ func qualityProfileEditorError(err error, organization string) error {
 		return fmt.Errorf("the user is not a member of the organization %q. Add the user to the organization "+
 			"first (%w): %s", organization, ErrEditorNotFound, apiErr.Error())
 	case apiErr.StatusCode == http.StatusForbidden && hasMessageContaining(apiErr.Messages, "subscription plan"):
-		return fmt.Errorf("the plan of the organization does not permit quality profile editors. On SonarQube "+
-			"Cloud, move the organization to the Enterprise plan: %w", err)
+		return fmt.Errorf("%w. On SonarQube Cloud, move the organization to the Enterprise plan: %w",
+			ErrEditorPlanRefused, err)
 	case apiErr.StatusCode == http.StatusForbidden:
 		return fmt.Errorf("the server refused the call. Check that the token has the Administer Quality "+
 			"Profiles permission, or the permission to edit the profile: %w", err)

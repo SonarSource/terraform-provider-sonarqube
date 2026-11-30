@@ -105,7 +105,7 @@ func TestQualityProfileEditorErrors(t *testing.T) {
 		"not a member": {http.StatusBadRequest, `{"errors":[{"msg":"User 'alice' is not member of organization 'my-org'"}]}`,
 			"Add the user to the organization", ErrEditorNotFound},
 		"plan": {http.StatusForbidden, `{"errors":[{"msg":"This action is not allowed for your current subscription plan"}]}`,
-			"move the organization to the Enterprise plan", nil},
+			"move the organization to the Enterprise plan", ErrEditorPlanRefused},
 		"permission": {http.StatusForbidden, `{"errors":[{"msg":"Insufficient privileges"}]}`,
 			"Administer Quality Profiles", nil},
 	}
