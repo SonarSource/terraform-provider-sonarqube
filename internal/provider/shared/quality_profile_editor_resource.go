@@ -81,7 +81,8 @@ func (r *qualityProfileEditorResource) Schema(_ context.Context, _ resource.Sche
 			"SonarQube Cloud permits editors only on the Enterprise plan. The Team plan " +
 			"does not permit them. On a plan that does not permit editors, a refresh does not find the editor, " +
 			"and the next apply fails. However, the server keeps the stored right. Destroy the editors before the " +
-			"organization moves to such a plan.\n\n" +
+			"organization moves to such a plan. After the move, a destroy with `-refresh=false` only removes the " +
+			"resource from the state, with a warning.\n\n" +
 			"This resource uses web services that SonarQube Cloud marks as internal.\n\n" +
 			"## Import\n\n" +
 			"Import a group with `<organization>/<quality_profile_key>/group/<group_name>`, and a user with " +
@@ -206,7 +207,9 @@ func (r *qualityProfileEditorResource) Update(_ context.Context, _ resource.Upda
 }
 
 // Delete takes the right from the editor. A missing organization or profile
-// has no editors to remove.
+// has no editors to remove. On a plan without editors, the server refuses the
+// call and the editor keeps the right. A refresh does not find the editor
+// there, so only a destroy with -refresh=false gets to this case.
 func (r *qualityProfileEditorResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
 	var state qualityProfileEditorResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
@@ -216,7 +219,15 @@ func (r *qualityProfileEditorResource) Delete(ctx context.Context, req resource.
 	err := r.withProfile(ctx, state, func(profile client.QualityProfile) error {
 		return r.client.RemoveQualityProfileEditor(ctx, state.Organization.ValueString(), profile, state.editor())
 	})
-	if err == nil || errors.Is(err, client.ErrNotFound) || errors.Is(err, client.ErrOrganizationNotFound) {
+	switch {
+	case err == nil || errors.Is(err, client.ErrNotFound) || errors.Is(err, client.ErrOrganizationNotFound):
+		return
+	case errors.Is(err, client.ErrEditorPlanRefused):
+		resp.Diagnostics.AddWarning("Cannot take the right to edit the quality profile "+
+			state.QualityProfileKey.ValueString()+" from "+state.editorName(),
+			client.ErrEditorPlanRefused.Error()+", so SonarQube Cloud refuses the call, and the editor keeps the "+
+				"right. Terraform removes the resource from the state. To remove the right, move the organization "+
+				"back to the Enterprise plan, import the editor, and destroy it.")
 		return
 	}
 	resp.Diagnostics.AddError("Cannot take the right to edit the quality profile "+state.QualityProfileKey.ValueString()+

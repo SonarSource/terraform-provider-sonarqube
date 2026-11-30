@@ -70,6 +70,9 @@ type fakeEditors struct {
 	// editorCallsOnly limits this to the editor calls, as if the organization
 	// was deleted after the lookup of the profile.
 	organizationGone, editorCallsOnly bool
+	// planRefused makes the editor writes answer 403 and the searches answer
+	// an empty list, as on a plan without editors.
+	planRefused bool
 }
 
 func newFakeEditors(t *testing.T) (*fakeEditors, *qualityProfileEditorResource) {
@@ -149,8 +152,12 @@ func (f *fakeEditors) editorsOf(p *fakeProfile) map[string]bool {
 }
 
 // editor reads the group or the user of a write, and answers 404 when it does
-// not exist.
+// not exist. With planRefused, it answers 403 first.
 func (f *fakeEditors) editor(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if f.planRefused {
+		writeError(w, http.StatusForbidden, "This action is not allowed for your current subscription plan")
+		return "", false
+	}
 	if group := r.Form.Get("group"); group != "" {
 		if !f.groups[group] {
 			writeError(w, http.StatusNotFound, "No group with name '"+group+"' in organization 'my-org'")
@@ -167,6 +174,9 @@ func (f *fakeEditors) editor(w http.ResponseWriter, r *http.Request) (string, bo
 }
 
 func (f *fakeEditors) search(w http.ResponseWriter, r *http.Request, editors map[string]bool, kind string) {
+	if f.planRefused {
+		editors = nil
+	}
 	field, prefix, nameKey := "groups", "group:", "name"
 	if kind == "users" {
 		field, prefix, nameKey = "users", "user:", "login"
@@ -312,6 +322,30 @@ func TestQualityProfileEditorResourceGoneProfile(t *testing.T) {
 		t.Error("the read did not remove the editor of a deleted profile")
 	}
 	deleteEditor(t, r, create.State)
+}
+
+func TestQualityProfileEditorResourceDeleteOnRefusedPlan(t *testing.T) {
+	t.Parallel()
+	f, r := newFakeEditors(t)
+	create := createEditor(t, r, editorModel("custom", "devs", ""))
+	if create.Diagnostics.HasError() {
+		t.Fatal(create.Diagnostics)
+	}
+	f.planRefused = true
+	resp := &resource.DeleteResponse{State: create.State}
+	r.Delete(t.Context(), resource.DeleteRequest{State: create.State}, resp)
+	warnings := resp.Diagnostics.Warnings()
+	if resp.Diagnostics.HasError() || len(warnings) != 1 ||
+		!strings.Contains(warnings[0].Detail(), "Terraform removes the resource from the state") ||
+		!strings.Contains(warnings[0].Detail(), "import the editor, and destroy it") {
+		t.Fatalf("diagnostics = %v, want one warning that tells about the state", resp.Diagnostics)
+	}
+	if !f.editorsOf(f.profiles["custom"])["group:devs"] {
+		t.Error("the fake lost the editor, so the test does not show a refused remove")
+	}
+	if !readEditor(t, r, create.State).Raw.IsNull() {
+		t.Error("the refresh kept an editor that the search does not find")
+	}
 }
 
 func TestQualityProfileEditorResourceImport(t *testing.T) {
