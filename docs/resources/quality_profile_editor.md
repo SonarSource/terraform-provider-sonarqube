@@ -15,7 +15,7 @@ A rename of the profile does not change the resource. When someone takes the rig
 
 Built-in profiles cannot have editors. A user must be a member of the organization. The token needs the Administer Quality Profiles permission, or the right to edit the profile.
 
-SonarQube Cloud permits editors only on the Team and the Enterprise plans. On a different plan, a refresh does not find the editor, and the next apply fails.
+SonarQube Cloud permits editors only on the Enterprise plan. The Team plan does not permit them. On a plan that does not permit editors, a refresh does not find the editor, and the next apply fails. However, the server keeps the stored right. Destroy the editors before the organization moves to such a plan.
 
 This resource uses web services that SonarQube Cloud marks as internal.
 

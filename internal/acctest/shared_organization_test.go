@@ -82,7 +82,35 @@ func TestCheckSharedOrganization(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			key := cmp.Or(test.key, "shared")
-			err := checkSharedOrganization(t.Context(), test.organization.client(t), key)
+			err := checkSharedOrganization(t.Context(), test.organization.client(t), key, paidPlans)
+			if test.wantErr == "" {
+				if err != nil {
+					t.Fatalf("err = %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
+				t.Errorf("err = %v, want one that holds %q", err, test.wantErr)
+			}
+		})
+	}
+}
+
+func TestCheckSharedOrganizationForEditors(t *testing.T) {
+	t.Parallel()
+	tests := map[string]struct {
+		plan, wantErr string
+	}{
+		"enterprise": {plan: "Enterprise"},
+		"old paid":   {plan: "OLD_PAID", wantErr: `plan "old_paid". The tests need the Enterprise plan`},
+		"team":       {plan: "Team", wantErr: `plan "team". The tests need the Enterprise plan`},
+		"free":       {plan: "FREE_V2", wantErr: `plan "free_v2". The tests need the Enterprise plan`},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := sharedOrganization{plan: test.plan, permissions: `["admin"]`}.client(t)
+			err := checkSharedOrganization(t.Context(), c, "shared", editorPlans)
 			if test.wantErr == "" {
 				if err != nil {
 					t.Fatalf("err = %v", err)
@@ -111,6 +139,15 @@ func TestPreCheckSharedOrganizationReturnsTheKey(t *testing.T) {
 	setSharedOrganizationEnvironment(t, srv, "shared")
 
 	if got := PreCheckSharedOrganization(t); got != "shared" {
+		t.Errorf("organization = %q, want shared", got)
+	}
+}
+
+func TestPreCheckSharedEditorOrganizationReturnsTheKey(t *testing.T) {
+	srv := sharedOrganization{plan: "Enterprise", permissions: `["admin"]`}.server(t)
+	setSharedOrganizationEnvironment(t, srv, "shared")
+
+	if got := PreCheckSharedEditorOrganization(t); got != "shared" {
 		t.Errorf("organization = %q, want shared", got)
 	}
 }
