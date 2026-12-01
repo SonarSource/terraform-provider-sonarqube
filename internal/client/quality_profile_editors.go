@@ -132,7 +132,7 @@ func qualityProfileEditorError(err error, organization string) error {
 			"first (%w): %s", organization, ErrEditorNotFound, apiErr.Error())
 	case apiErr.StatusCode == http.StatusForbidden && hasMessageContaining(apiErr.Messages, "subscription plan"):
 		return fmt.Errorf("the plan of the organization does not permit quality profile editors. On SonarQube "+
-			"Cloud, move the organization to the Team or the Enterprise plan: %w", err)
+			"Cloud, move the organization to the Enterprise plan: %w", err)
 	case apiErr.StatusCode == http.StatusForbidden:
 		return fmt.Errorf("the server refused the call. Check that the token has the Administer Quality "+
 			"Profiles permission, or the permission to edit the profile: %w", err)

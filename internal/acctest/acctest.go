@@ -108,9 +108,22 @@ func PreCheckAcceptance(t *testing.T) {
 	}
 }
 
+// planRequirement gives the plans that the organization of a test can be on,
+// and why the test needs them.
+type planRequirement struct {
+	plans  []string
+	reason string
+}
+
 // paidPlans can change the defaults of an organization. The free plans
 // cannot.
-var paidPlans = []string{"team", "enterprise", "old_paid"}
+var paidPlans = planRequirement{plans: []string{"team", "enterprise", "old_paid"},
+	reason: "the Team or the Enterprise plan, which can change the defaults"}
+
+// editorPlans permit quality profile editors. The docs name only the
+// Enterprise plan.
+var editorPlans = planRequirement{plans: []string{"enterprise"},
+	reason: "the Enterprise plan, which permits quality profile editors"}
 
 // PreCheckSharedOrganization stops a test that changes the organization of
 // EnvTestOrganization when the target is not safe, as PreCheckDestructive
@@ -122,19 +135,32 @@ var paidPlans = []string{"team", "enterprise", "old_paid"}
 // organization.
 func PreCheckSharedOrganization(t *testing.T) string {
 	t.Helper()
+	return preCheckSharedOrganization(t, paidPlans)
+}
+
+// PreCheckSharedEditorOrganization does the checks of
+// PreCheckSharedOrganization, but accepts only the Enterprise plan, which
+// permits quality profile editors. It stops the run on other plans.
+func PreCheckSharedEditorOrganization(t *testing.T) string {
+	t.Helper()
+	return preCheckSharedOrganization(t, editorPlans)
+}
+
+func preCheckSharedOrganization(t *testing.T, need planRequirement) string {
+	t.Helper()
 
 	PreCheckDestructive(t)
 	organization := os.Getenv(EnvTestOrganization)
 	if organization == "" {
 		t.Skipf("%s is not set, so the acceptance test has no organization to change", EnvTestOrganization)
 	}
-	if err := checkSharedOrganization(t.Context(), Client(), organization); err != nil {
+	if err := checkSharedOrganization(t.Context(), Client(), organization, need); err != nil {
 		t.Fatal(err.Error())
 	}
 	return organization
 }
 
-func checkSharedOrganization(ctx context.Context, c *client.Client, organization string) error {
+func checkSharedOrganization(ctx context.Context, c *client.Client, organization string, need planRequirement) error {
 	if strings.HasPrefix(organization, KeyPrefix) {
 		return fmt.Errorf("the key %s of %s starts with %s, which marks the organizations that a test "+
 			"makes. Use an organization with a different key", organization, EnvTestOrganization, KeyPrefix)
@@ -147,10 +173,9 @@ func checkSharedOrganization(ctx context.Context, c *client.Client, organization
 	if err != nil {
 		return fmt.Errorf("cannot read the plan of the organization %s: %w", organization, err)
 	}
-	if !slices.Contains(paidPlans, plan) {
-		return fmt.Errorf("the organization %s of %s is on the plan %q. The tests need the Team or the "+
-			"Enterprise plan, which can change the defaults",
-			organization, EnvTestOrganization, plan)
+	if !slices.Contains(need.plans, plan) {
+		return fmt.Errorf("the organization %s of %s is on the plan %q. The tests need %s",
+			organization, EnvTestOrganization, plan, need.reason)
 	}
 	login, err := c.CurrentUserLogin(ctx)
 	if err != nil {

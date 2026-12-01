@@ -93,7 +93,9 @@ tests, and fails when a test skips, except the ones that `ALLOWED_SKIP` in the
   `acctest.PreCheckSharedOrganization`, which stops the run when the
   organization is not on the Team or the Enterprise plan, when the token user
   has no direct `admin` grant on it, or when its key starts with
-  `acctest.KeyPrefix`. Admin through a group is not sufficient. Each test
+  `acctest.KeyPrefix`. Admin through a group is not sufficient. The test of
+  the quality profile editors calls `acctest.PreCheckSharedEditorOrganization`,
+  which also stops the run on the Team plan. Each test
   deletes what it makes there, and the sweepers delete what a test leaves.
 * `SONARQUBE_TEST_GITHUB_INSTALLATION_ID`: an installation of the GitHub
   application of the instance that no organization is bound to, for the tests

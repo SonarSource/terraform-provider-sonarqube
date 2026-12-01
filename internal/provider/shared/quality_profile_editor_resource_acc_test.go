@@ -26,14 +26,13 @@ type qualityProfileEditors struct {
 	organization, name, login string
 }
 
-// TestAccQualityProfileEditorResource needs a custom profile and editors, which
-// need the Team or the Enterprise plan, so it uses the organization of
-// SONARQUBE_TEST_ORGANIZATION. The user editor is the token user, who is a
-// member of that organization.
+// TestAccQualityProfileEditorResource needs editors, which need the Enterprise
+// plan, so it uses the organization of SONARQUBE_TEST_ORGANIZATION. The user
+// editor is the token user, who is a member of that organization.
 func TestAccQualityProfileEditorResource(t *testing.T) {
 	acctest.SkipWithSOT(t, acctest.SOTNoUser)
 	acctest.PreCheckAcceptance(t)
-	organization := acctest.PreCheckSharedOrganization(t)
+	organization := acctest.PreCheckSharedEditorOrganization(t)
 	login, err := acctest.Client().CurrentUserLogin(t.Context())
 	if err != nil {
 		t.Fatal(err)

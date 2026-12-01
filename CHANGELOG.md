@@ -11,6 +11,11 @@ ENHANCEMENTS:
   opt-out above turns it off. During `terraform plan`, only the refresh and the data source reads (`read`) and
   `import` blocks name an operation.
 
+BUG FIXES:
+
+* `sonarqube_quality_profile_editor`: the docs and the error for a refused plan now say that editors need the
+  Enterprise plan. The Team plan does not permit them.
+
 ## 0.1.0-alpha.6 (November 25, 2026)
 
 The tag `v0.1.0-alpha.5` exists, but `0.1.0-alpha.5` was not released. This release contains its changes.
