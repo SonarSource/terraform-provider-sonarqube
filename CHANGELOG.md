@@ -2,6 +2,10 @@
 
 ## 0.1.0-alpha.7 (Unreleased)
 
+NOTES:
+
+* The provider license changes from LGPL-3.0 to MPL-2.0.
+
 ENHANCEMENTS:
 
 * The new provider attribute `disable_telemetry`, the `SONARQUBE_DISABLE_TELEMETRY` environment variable and
