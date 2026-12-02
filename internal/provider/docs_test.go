@@ -1,15 +1,11 @@
 package provider
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/hashicorp/terraform-plugin-framework/datasource"
-	"github.com/hashicorp/terraform-plugin-framework/resource"
 )
 
 var subcategoryLine = regexp.MustCompile(`(?m)^subcategory: "(.*)"$`)
@@ -18,18 +14,12 @@ var subcategoryLine = regexp.MustCompile(`(?m)^subcategory: "(.*)"$`)
 // `make docs`, with a group, an example and, for a resource, both forms of
 // import.
 func TestDocsPages(t *testing.T) {
-	ctx := context.Background()
-	p := New("test")()
-
-	for _, factory := range p.Resources(ctx) {
-		metadata := &resource.MetadataResponse{}
-		factory().Metadata(ctx, resource.MetadataRequest{ProviderTypeName: "sonarqube"}, metadata)
-		checkDocsPage(t, "resources", metadata.TypeName)
-	}
-	for _, factory := range p.DataSources(ctx) {
-		metadata := &datasource.MetadataResponse{}
-		factory().Metadata(ctx, datasource.MetadataRequest{ProviderTypeName: "sonarqube"}, metadata)
-		checkDocsPage(t, "data-sources", metadata.TypeName)
+	for _, r := range registeredTypes(t) {
+		dir := "resources"
+		if r.dataSource {
+			dir = "data-sources"
+		}
+		checkDocsPage(t, dir, r.name)
 	}
 }
 

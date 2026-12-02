@@ -32,35 +32,20 @@ func configureEach(t *testing.T, token string) map[typeKey]diag.Diagnostics {
 
 	c := client.New(client.Config{URL: "https://sonarcloud.example", Token: token, Product: client.ProductCloud})
 	ctx := context.Background()
-	p := New("test")()
 	got := map[typeKey]diag.Diagnostics{}
-	for _, factory := range p.Resources(ctx) {
-		r := factory()
-		metadata := &resource.MetadataResponse{}
-		r.Metadata(ctx, resource.MetadataRequest{ProviderTypeName: "sonarqube"}, metadata)
-		key := typeKey{metadata.TypeName, false}
-		configurable, ok := r.(resource.ResourceWithConfigure)
-		if !ok {
-			t.Errorf("%v has no Configure method", key)
-			continue
+	for _, r := range registeredTypes(t) {
+		switch configurable := r.value().(type) {
+		case resource.ResourceWithConfigure:
+			resp := &resource.ConfigureResponse{}
+			configurable.Configure(ctx, resource.ConfigureRequest{ProviderData: c}, resp)
+			got[r.typeKey] = resp.Diagnostics
+		case datasource.DataSourceWithConfigure:
+			resp := &datasource.ConfigureResponse{}
+			configurable.Configure(ctx, datasource.ConfigureRequest{ProviderData: c}, resp)
+			got[r.typeKey] = resp.Diagnostics
+		default:
+			t.Errorf("%v has no Configure method", r.typeKey)
 		}
-		resp := &resource.ConfigureResponse{}
-		configurable.Configure(ctx, resource.ConfigureRequest{ProviderData: c}, resp)
-		got[key] = resp.Diagnostics
-	}
-	for _, factory := range p.DataSources(ctx) {
-		d := factory()
-		metadata := &datasource.MetadataResponse{}
-		d.Metadata(ctx, datasource.MetadataRequest{ProviderTypeName: "sonarqube"}, metadata)
-		key := typeKey{metadata.TypeName, true}
-		configurable, ok := d.(datasource.DataSourceWithConfigure)
-		if !ok {
-			t.Errorf("%v has no Configure method", key)
-			continue
-		}
-		resp := &datasource.ConfigureResponse{}
-		configurable.Configure(ctx, datasource.ConfigureRequest{ProviderData: c}, resp)
-		got[key] = resp.Diagnostics
 	}
 	return got
 }

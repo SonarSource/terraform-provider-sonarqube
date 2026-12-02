@@ -57,39 +57,44 @@ type stringAttribute interface {
 func TestKeyAttributesValidateTheKey(t *testing.T) {
 	t.Parallel()
 
-	p := New("test")()
-	ctx := context.Background()
 	checked := 0
-
-	for _, newResource := range p.Resources(ctx) {
-		r := newResource()
-		metadata := &resource.MetadataResponse{}
-		r.Metadata(ctx, resource.MetadataRequest{ProviderTypeName: "sonarqube"}, metadata)
-		schema := &resource.SchemaResponse{}
-		r.Schema(ctx, resource.SchemaRequest{}, schema)
-		for name, attribute := range schema.Schema.Attributes {
-			if a, ok := attribute.(stringAttribute); ok {
-				checked += checkKeyAttribute(t, metadata.TypeName, name, a)
-			}
+	for _, r := range registeredTypes(t) {
+		typeName := r.name
+		if r.dataSource {
+			typeName = "data." + r.name
 		}
-	}
-
-	for _, newDataSource := range p.DataSources(ctx) {
-		d := newDataSource()
-		metadata := &datasource.MetadataResponse{}
-		d.Metadata(ctx, datasource.MetadataRequest{ProviderTypeName: "sonarqube"}, metadata)
-		schema := &datasource.SchemaResponse{}
-		d.Schema(ctx, datasource.SchemaRequest{}, schema)
-		for name, attribute := range schema.Schema.Attributes {
-			if a, ok := attribute.(stringAttribute); ok {
-				checked += checkKeyAttribute(t, "data."+metadata.TypeName, name, a)
-			}
+		for name, a := range stringAttributes(r) {
+			checked += checkKeyAttribute(t, typeName, name, a)
 		}
 	}
 
 	if checked == 0 {
 		t.Fatal("no key attribute was checked")
 	}
+}
+
+// stringAttributes gives the top-level string attributes of the schema of r.
+func stringAttributes(r registeredType) map[string]stringAttribute {
+	ctx := context.Background()
+	attributes := map[string]stringAttribute{}
+	if r.dataSource {
+		schema := &datasource.SchemaResponse{}
+		r.dataSourceValue.Schema(ctx, datasource.SchemaRequest{}, schema)
+		for name, attribute := range schema.Schema.Attributes {
+			if a, ok := attribute.(stringAttribute); ok {
+				attributes[name] = a
+			}
+		}
+		return attributes
+	}
+	schema := &resource.SchemaResponse{}
+	r.resourceValue.Schema(ctx, resource.SchemaRequest{}, schema)
+	for name, attribute := range schema.Schema.Attributes {
+		if a, ok := attribute.(stringAttribute); ok {
+			attributes[name] = a
+		}
+	}
+	return attributes
 }
 
 // checkKeyAttribute checks one attribute, and reports 1 when it holds a key
