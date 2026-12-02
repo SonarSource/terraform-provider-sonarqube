@@ -8,9 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
-	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
@@ -225,17 +223,14 @@ func assertErrorContains(t *testing.T, resp *provider.ConfigureResponse, want st
 func TestProviderRegistersItsDataSources(t *testing.T) {
 	t.Parallel()
 
-	p := New("test")()
-
 	dataSourceNames := []string{}
-	for _, newDataSource := range p.DataSources(context.Background()) {
-		resp := &datasource.MetadataResponse{}
-		newDataSource().Metadata(
-			context.Background(),
-			datasource.MetadataRequest{ProviderTypeName: "sonarqube"},
-			resp,
-		)
-		dataSourceNames = append(dataSourceNames, resp.TypeName)
+	resourceNames := []string{}
+	for _, r := range registeredTypes(t) {
+		if r.dataSource {
+			dataSourceNames = append(dataSourceNames, r.name)
+		} else {
+			resourceNames = append(resourceNames, r.name)
+		}
 	}
 
 	assertNames(t, "data sources", dataSourceNames, []string{
@@ -248,17 +243,6 @@ func TestProviderRegistersItsDataSources(t *testing.T) {
 		"sonarqube_cloud_quality_gate",
 		"sonarqube_cloud_enterprise",
 	})
-
-	resourceNames := []string{}
-	for _, newResource := range p.Resources(context.Background()) {
-		resp := &resource.MetadataResponse{}
-		newResource().Metadata(
-			context.Background(),
-			resource.MetadataRequest{ProviderTypeName: "sonarqube"},
-			resp,
-		)
-		resourceNames = append(resourceNames, resp.TypeName)
-	}
 
 	assertNames(t, "resources", resourceNames, []string{
 		"sonarqube_group",
