@@ -216,10 +216,14 @@ Their helpers are in `internal/acctest`.
 ## Keep the API inventory current
 
 `internal/client/APIS.md` lists every SonarQube API endpoint the provider
-calls, grouped by domain, with each endpoint marked either public (with a
-link to its docs page) or internal. Whenever a change to `internal/client`
+calls, grouped by domain, with each endpoint marked public (with a link to
+its docs page, or "Public, no docs page" when the docs are not published
+yet) or internal. Whenever a change to `internal/client`
 adds, removes, or changes an endpoint — including adding a new domain for a
 new resource or data source — update `APIS.md` in the same change.
+`internal/client/apis_inventory_test.go` checks that each exported `Client`
+method that sends a request has a row in the section of its file, and the
+format of each row.
 
 Keep the notes below a table to a few short bullets that tell why the
 provider calls the API this way: which identifier it takes, why an internal
