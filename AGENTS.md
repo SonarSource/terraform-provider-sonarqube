@@ -112,6 +112,9 @@ checks that could not run.
   values. Unknown provider settings must produce diagnostics rather than
   silently falling back to environment variables.
 - Keep tokens sensitive and exclude credentials from logs and diagnostics.
+  `internal/provider/schema_conventions_test.go` checks that an attribute
+  whose name tells that it holds a secret is sensitive or write-only, and
+  that each schema, block and attribute has a description.
 - Propagate request contexts and return errors through Terraform diagnostics.
 - An organization read returning 404 can indicate either a missing
   organization or insufficient access. Diagnostics must explain both.
