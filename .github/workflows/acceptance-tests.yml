@@ -17,20 +17,26 @@ on:
     # GitHub can delay or drop a scheduled run at the start of an hour.
     - cron: "17 3 * * *"
 
-# Run only one test run against staging at a time. The runs share the test
-# organization, and the sweeper of one run could delete what another run
-# makes. With "queue: max", the group keeps up to 100 pending runs and starts
-# them one at a time. Thus a nightly run does not cancel the pending run of a
-# merge.
+# A pull request keeps one running and one pending run. A new push replaces
+# the pending run. A running test is not canceled, because the sweeper does
+# not restore all that a stopped test leaves. Each other run has its own
+# group, thus a nightly run does not cancel the pending run of a merge.
 concurrency:
-  group: acceptance-tests
+  group: acceptance-tests-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: false
-  queue: max
 
 jobs:
   acceptance-tests:
     runs-on: sonar-s
     name: Acceptance tests
+    # Run only one job against staging at a time. The runs share the test
+    # organization, and the sweeper of one run could delete what another run
+    # makes. With "queue: max", the group keeps up to 100 pending jobs and
+    # starts them one at a time.
+    concurrency:
+      group: acceptance-tests
+      cancel-in-progress: false
+      queue: max
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository
@@ -110,6 +116,10 @@ jobs:
     runs-on: warp-custom-ubuntu-24-04
     name: Acceptance tests of GitLab Self-Managed
     needs: acceptance-tests
+    concurrency:
+      group: acceptance-tests
+      cancel-in-progress: false
+      queue: max
     if: >-
       !cancelled() && (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository)
