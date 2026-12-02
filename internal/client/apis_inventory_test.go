@@ -300,12 +300,21 @@ func TestAPIInventoryListsEachSendingMethod(t *testing.T) {
 	}
 
 	listed := map[string]bool{}
+	// A function can call more than one endpoint, so it can be in more than
+	// one row, but not twice with the same endpoint.
+	firstRow := map[[2]string]int{}
 	for _, row := range readInventory(t) {
 		if _, err := os.Stat(row.file); err != nil {
 			t.Errorf("APIS.md:%d is in the section of %s, but the package has no such file.", row.line, row.file)
 		}
 		for _, name := range row.functions {
 			listed[name] = true
+			key := [2]string{name, row.endpoint}
+			if line, ok := firstRow[key]; ok {
+				t.Errorf("APIS.md:%d repeats %s with the endpoint of line %d. Remove one of the rows.", row.line, name, line)
+			} else {
+				firstRow[key] = row.line
+			}
 			if problem := listedMethodProblem(functions, sending, row.file, name); problem != "" {
 				t.Errorf("APIS.md:%d %s", row.line, problem)
 			}
