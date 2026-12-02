@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
-	"os"
 	"regexp"
 	"testing"
 
@@ -119,22 +118,6 @@ func TestAccQualityProfileResource(t *testing.T) {
 				}},
 			},
 		},
-	})
-}
-
-func TestAccQualityProfileDataSourceMissingProfile(t *testing.T) {
-	config := fmt.Sprintf(`data "sonarqube_quality_profile" "missing" {
-  organization = %q
-  language     = "java"
-  name         = %q
-}`, os.Getenv(acctest.EnvTestOrganization), acctest.MissingKey)
-	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { acctest.PreCheck(t) },
-		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
-		Steps: []resource.TestStep{{
-			Config:      config,
-			ExpectError: regexp.MustCompile(`Cannot find the quality profile ` + acctest.MissingKey),
-		}},
 	})
 }
 

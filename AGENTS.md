@@ -200,8 +200,14 @@ rename after a release breaks the configurations of users.
 4. Register the constructor in the provider's `Resources` or `DataSources`.
 5. Update `internal/client/APIS.md` in the same change.
 6. Add tests for changed behavior, relevant errors, and state transitions.
-   For resources, cover cleanup and a second apply with no changes;
-   cover import when supported.
+   For resources, cover cleanup, a second apply with no changes, and
+   import: each resource supports import, and its docs page shows it.
+   `internal/provider/acceptance_coverage_test.go`
+   checks that each type has an acceptance test. The test of a resource is
+   in the file of its name, such as `group_resource_acc_test.go`, with an
+   import step, and each TestCase of that file sets `CheckDestroy`. Thus a
+   TestCase that tests only a data source goes in another file. Make the
+   `CheckDestroy` check what the destroy did on the server: the test cannot.
 
 Use `httptest` for client behavior and direct provider tests for schemas,
 configuration, diagnostics, and state. These tests must work without live
