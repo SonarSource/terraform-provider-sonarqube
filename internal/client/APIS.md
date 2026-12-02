@@ -10,7 +10,9 @@ Web API v2 answers at the `api.` host and takes a bearer token. Web API v1
 answers at the instance host and takes the token as the basic-auth user name.
 The client sends each `GET` again after a transient failure, such as a 5xx.
 
-An endpoint is "Public" only when SonarSource's own docs link one as public.
+An endpoint is "Public" with a link only when SonarSource's own docs link
+one as public. "Public, no docs page" marks an endpoint of a public API whose
+docs SonarSource does not publish yet. Link the page when it is published.
 
 The SOT column tells if the endpoint accepts a scoped organization token (a
 token that starts with `sqco_`) of the organization, with the organization
@@ -76,7 +78,7 @@ permissions `admin`, `scan` and `provisioning`:
 
 | Function | Endpoint | Surface | Public or internal | SOT |
 | --- | --- | --- | --- | --- |
-| `GetOrganization` | `GET {api_url}/organizations/organizations?organizationKey=` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-organizations-external-1-0-2#/organizations/list-organizations) | Yes |
+| `GetOrganization` | `GET {api_url}/organizations/organizations?organizationKey=` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-organizations-external-1-0-3#/organizations/list-organizations) | Yes |
 | `CreateOrganization` | `POST {url}/api/organizations/create` | Web API v1 | Internal | No (401) |
 | `UpdateOrganization` | `POST {url}/api/organizations/update` | Web API v1 | Internal | No (401) |
 | `UpdateOrganizationKey` | `POST {url}/api/organizations/update_key` | Web API v1 | Internal | No (401) |
@@ -106,9 +108,9 @@ permissions `admin`, `scan` and `provisioning`:
 
 | Function | Endpoint | Surface | Public or internal | SOT |
 | --- | --- | --- | --- | --- |
-| `CreateGitLabConfiguration` | `POST {api_url}/gitlab-configurations` | Web API v2 | Public | No (403) |
-| `FindGitLabConfiguration` | `GET {api_url}/gitlab-configurations?organizationId=` | Web API v2 | Public | No (403) |
-| `UpdateGitLabConfiguration` | `PATCH {api_url}/gitlab-configurations/{id}` | Web API v2 | Public | No (403) |
+| `CreateGitLabConfiguration` | `POST {api_url}/gitlab-configurations` | Web API v2 | Public, no docs page | No (403) |
+| `FindGitLabConfiguration` | `GET {api_url}/gitlab-configurations?organizationId=` | Web API v2 | Public, no docs page | No (403) |
+| `UpdateGitLabConfiguration` | `PATCH {api_url}/gitlab-configurations/{id}` | Web API v2 | Public, no docs page | No (403) |
 
 * The API takes the UUID of the organization.
 * An organization has at most one configuration.
@@ -191,7 +193,7 @@ permissions `admin`, `scan` and `provisioning`:
 
 | Function | Endpoint | Surface | Public or internal | SOT |
 | --- | --- | --- | --- | --- |
-| `ListQualityGates` | `GET {api_url}/quality-gates/quality-gates?organizationId=&pageIndex=&pageSize=` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-qualitygates-1-0-0) | Yes |
+| `ListQualityGates`, `FindQualityGate` | `GET {api_url}/quality-gates/quality-gates?organizationId=&pageIndex=&pageSize=` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-qualitygates-1-0-0) | Yes |
 | `GetQualityGate` | `GET {api_url}/quality-gates/quality-gates/{id}` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-qualitygates-1-0-0) | Yes |
 | `CreateQualityGate` | `POST {api_url}/quality-gates/quality-gates` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-qualitygates-1-0-0) | No (403) |
 | `UpdateQualityGate` | `PATCH {api_url}/quality-gates/quality-gates/{id}` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-qualitygates-1-0-0) | No (403) |
