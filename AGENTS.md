@@ -169,7 +169,8 @@ files, types and constructors do not repeat it. For example,
 `sonarqube_cloud_organization` is in `cloud/organization_resource.go`, with
 `organizationResource`, `organizationResourceModel` and
 `cloud.NewOrganizationResource`. The names in `internal/client` describe API
-calls, so they do not follow this rule.
+calls, so they do not follow this rule. `internal/provider/names_test.go`
+checks the package, the constructor and the file of each type.
 
 Put a helper in the package that uses it. When packages of more than one
 product use it, put it in a package below `internal/provider` that has the
@@ -186,7 +187,8 @@ rename after a release breaks the configurations of users.
    Cloud only.
 2. Use the rules above to decide if it is shared or product-specific.
 3. Add the decision and the reason to `internal/provider/PRODUCTS.md`, and
-   get agreement before you write code.
+   get agreement before you write code. `products_test.go` checks that each
+   registered type has a row.
 
 ## Adding or changing a resource or data source
 
