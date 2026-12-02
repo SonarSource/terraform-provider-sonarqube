@@ -14,12 +14,6 @@ import (
 	"github.com/SonarSource/terraform-provider-sonarqube/internal/client"
 )
 
-// typeKey tells a resource from a data source of the same type name.
-type typeKey struct {
-	name       string
-	dataSource bool
-}
-
 // supportScopedToken lists the types that the provider docs mark as supported
 // with a scoped organization token.
 var supportScopedToken = map[typeKey]bool{
