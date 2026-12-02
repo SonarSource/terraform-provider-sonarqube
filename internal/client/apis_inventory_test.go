@@ -23,6 +23,9 @@ type inventoryRow struct {
 	file      string
 	functions []string
 	endpoint  string
+	// endpoints are the code spans of endpoint that start with an HTTP
+	// method. A cell can name more than one, with words between them.
+	endpoints []string
 	surface   string
 	access    string
 	sot       string
@@ -104,6 +107,11 @@ func parseRow(text, file string) (inventoryRow, error) {
 		return inventoryRow{}, fmt.Errorf("is not in a section whose heading names its file, such as \"## Groups (`groups.go`)\"")
 	}
 	row := inventoryRow{file: file, endpoint: cells[1], surface: cells[2], access: cells[3], sot: cells[4]}
+	for _, span := range codeSpan.FindAllString(row.endpoint, -1) {
+		if httpMethod.MatchString(span) {
+			row.endpoints = append(row.endpoints, span)
+		}
+	}
 	for name := range strings.SplitSeq(cells[0], ",") {
 		m := functionName.FindStringSubmatch(strings.TrimSpace(name))
 		if m == nil {
@@ -131,16 +139,10 @@ func rowProblems(row inventoryRow) []string {
 		problems = append(problems, fmt.Sprintf("the surface is %q. Use Web API v1 or Web API v2.", row.surface))
 	}
 
-	// A cell can name more than one endpoint, with words between them.
-	endpoints := 0
-	for _, span := range codeSpan.FindAllString(row.endpoint, -1) {
-		if !httpMethod.MatchString(span) {
-			continue
-		}
-		endpoints++
+	for _, span := range row.endpoints {
 		problems = append(problems, endpointProblems(span, host)...)
 	}
-	if endpoints == 0 {
+	if len(row.endpoints) == 0 {
 		problems = append(problems, fmt.Sprintf("write the endpoint as `METHOD {url}/path` or `METHOD {api_url}/path`, not %s.", row.endpoint))
 	}
 
@@ -300,21 +302,12 @@ func TestAPIInventoryListsEachSendingMethod(t *testing.T) {
 	}
 
 	listed := map[string]bool{}
-	// A function can call more than one endpoint, so it can be in more than
-	// one row, but not twice with the same endpoint.
-	firstRow := map[[2]string]int{}
 	for _, row := range readInventory(t) {
 		if _, err := os.Stat(row.file); err != nil {
 			t.Errorf("APIS.md:%d is in the section of %s, but the package has no such file.", row.line, row.file)
 		}
 		for _, name := range row.functions {
 			listed[name] = true
-			key := [2]string{name, row.endpoint}
-			if line, ok := firstRow[key]; ok {
-				t.Errorf("APIS.md:%d repeats %s with the endpoint of line %d. Remove one of the rows.", row.line, name, line)
-			} else {
-				firstRow[key] = row.line
-			}
 			if problem := listedMethodProblem(functions, sending, row.file, name); problem != "" {
 				t.Errorf("APIS.md:%d %s", row.line, problem)
 			}
@@ -323,6 +316,26 @@ func TestAPIInventoryListsEachSendingMethod(t *testing.T) {
 	for name, file := range sending {
 		if !listed[name] {
 			t.Errorf("Client.%s in %s sends a request, but APIS.md does not list it. Add it to a row of the section of %s.", name, file, file)
+		}
+	}
+}
+
+// A function can call more than one endpoint, so it can be in more than one
+// row, but each endpoint of a function can be in one row only.
+func TestAPIInventoryListsEachEndpointOnce(t *testing.T) {
+	t.Parallel()
+
+	firstRow := map[[2]string]int{}
+	for _, row := range readInventory(t) {
+		for _, name := range row.functions {
+			for _, span := range row.endpoints {
+				key := [2]string{name, span}
+				if line, ok := firstRow[key]; ok {
+					t.Errorf("APIS.md:%d repeats %s with %s from line %d. Remove one of them.", row.line, name, span, line)
+				} else {
+					firstRow[key] = row.line
+				}
+			}
 		}
 	}
 }
