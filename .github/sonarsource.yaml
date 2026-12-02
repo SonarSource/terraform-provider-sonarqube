@@ -1,0 +1,6 @@
+version: "0.2.0"
+extra:
+  license:
+    path: LICENSE
+    different_license: MPL-2.0
+    reason: The Terraform Registry Partner program requires an accepted license such as MPL-2.0.
