@@ -49,3 +49,11 @@ repos:
         language: script
         pass_filenames: false
         files: (\.sh|^\.mise\.toml|^\.pre-commit-config\.yaml)$
+      # .mise.toml gives the version. --offline: the result does not depend
+      # on a GitHub token or on the network.
+      - id: zizmor
+        name: zizmor
+        entry: zizmor --offline --config .github/zizmor.yml .github
+        language: system
+        pass_filenames: false
+        files: ^(\.github/(workflows/[^/]+|actions/[^/]+/action|zizmor)\.ya?ml|\.mise\.toml|\.pre-commit-config\.yaml)$
