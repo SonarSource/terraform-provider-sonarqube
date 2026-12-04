@@ -31,6 +31,17 @@ type registeredType struct {
 	// as "cloud" and "NewOrganizationResource". file is the base name of the
 	// file that declares it.
 	pkg, constructor, file string
+	// resourceValue or dataSourceValue is what the constructor returns.
+	resourceValue   resource.Resource
+	dataSourceValue datasource.DataSource
+}
+
+// value gives the resource or the data source.
+func (r registeredType) value() any {
+	if r.dataSource {
+		return r.dataSourceValue
+	}
+	return r.resourceValue
 }
 
 // kind gives "Resource" or "DataSource", as in the Go names of the type.
@@ -41,7 +52,8 @@ func (r registeredType) kind() string {
 	return "Resource"
 }
 
-// registeredTypes gives each resource and data source of the provider.
+// registeredTypes gives each resource and data source of the provider, each
+// one made new for the caller.
 func registeredTypes(t *testing.T) []registeredType {
 	t.Helper()
 
@@ -52,13 +64,17 @@ func registeredTypes(t *testing.T) []registeredType {
 		r := factory()
 		metadata := &resource.MetadataResponse{}
 		r.Metadata(ctx, resource.MetadataRequest{ProviderTypeName: "sonarqube"}, metadata)
-		types = append(types, newRegisteredType(typeKey{metadata.TypeName, false}, factory))
+		registered := newRegisteredType(typeKey{metadata.TypeName, false}, factory)
+		registered.resourceValue = r
+		types = append(types, registered)
 	}
 	for _, factory := range p.DataSources(ctx) {
 		d := factory()
 		metadata := &datasource.MetadataResponse{}
 		d.Metadata(ctx, datasource.MetadataRequest{ProviderTypeName: "sonarqube"}, metadata)
-		types = append(types, newRegisteredType(typeKey{metadata.TypeName, true}, factory))
+		registered := newRegisteredType(typeKey{metadata.TypeName, true}, factory)
+		registered.dataSourceValue = d
+		types = append(types, registered)
 	}
 	if len(types) == 0 {
 		t.Fatal("the provider registers no resource and no data source")
