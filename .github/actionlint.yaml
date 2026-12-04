@@ -1,0 +1,11 @@
+self-hosted-runner:
+  labels:
+    - sonar-xs
+    - sonar-s
+    - warp-custom-ubuntu-24-04
+paths:
+  .github/workflows/acceptance-tests.yml:
+    ignore:
+      # actionlint 1.7.12 does not know concurrency.queue. Remove this entry
+      # when a new actionlint version knows it.
+      - 'unexpected key "queue" for "concurrency" section'
