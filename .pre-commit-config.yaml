@@ -20,3 +20,32 @@ repos:
         # the docs job of the build workflow checks it. A *_resource.md file is
         # the start of a page in docs/, so it has no heading on its first line.
         exclude: ^docs/|_resource\.md$
+  # On a pull request, pre-commit checks only the changed files. The hooks
+  # below check all files, and they also run when a tool version or a tool
+  # configuration changes. Thus such a change cannot hide a new finding.
+  - repo: https://github.com/rhysd/actionlint
+    rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # frozen: v1.7.12
+    hooks:
+      # actionlint checks only .github/workflows/. It cannot check the
+      # composite actions of .github/actions/ (rhysd/actionlint#46).
+      # actionlint runs shellcheck on each run script, but it skips this check
+      # without a message when shellcheck is not on PATH. Thus the hook fails
+      # then.
+      - id: actionlint
+        entry: >-
+          bash -c 'command -v shellcheck >/dev/null || {
+          echo "shellcheck is not on PATH. Run mise install, then activate mise
+          or use: mise exec -- pre-commit run"; exit 1; };
+          exec actionlint' actionlint
+        pass_filenames: false
+        types: [file]
+        files: ^(\.github/(workflows/[^/]+\.ya?ml|actionlint\.yaml)|\.mise\.toml|\.pre-commit-config\.yaml)$
+  - repo: local
+    hooks:
+      # .mise.toml gives the version.
+      - id: shellcheck
+        name: shellcheck
+        entry: scripts/shellcheck.sh
+        language: script
+        pass_filenames: false
+        files: (\.sh|^\.mise\.toml|^\.pre-commit-config\.yaml)$

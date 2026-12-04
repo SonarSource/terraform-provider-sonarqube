@@ -268,9 +268,10 @@ make vulncheck
 go build ./...
 env -u TF_ACC go test -race ./...
 make docs
-pre-commit run --all-files
+mise exec -- pre-commit run --all-files
 ```
 
 After `go mod tidy` and `make docs`, `git status` must show no unexpected
 changes. `make lint` and `make vulncheck` need the golangci-lint and
-govulncheck versions of `.mise.toml`. `mise install` installs them.
+govulncheck versions of `.mise.toml`, and `pre-commit` needs its shellcheck
+version. `mise install` installs them.
