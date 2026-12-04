@@ -274,4 +274,4 @@ mise exec -- pre-commit run --all-files
 After `go mod tidy` and `make docs`, `git status` must show no unexpected
 changes. `make lint` and `make vulncheck` need the golangci-lint and
 govulncheck versions of `.mise.toml`, and `pre-commit` needs its shellcheck
-version. `mise install` installs them.
+and zizmor versions. `mise install` installs them.

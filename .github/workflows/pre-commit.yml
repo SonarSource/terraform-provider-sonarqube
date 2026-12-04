@@ -23,6 +23,6 @@ jobs:
       # hooks do not need the GitHub token of mise.
       - uses: SonarSource/mise-action-wrapper@v2
         with:
-          install_args: shellcheck
+          install_args: shellcheck zizmor
           persist_github_token: false
       - uses: SonarSource/gh-action_pre-commit@v2
