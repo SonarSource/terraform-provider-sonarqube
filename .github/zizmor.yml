@@ -1,0 +1,12 @@
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # The SonarSource actions are trusted. They follow the @vN branch
+        # that SonarSource maintains, thus the reference can move. Pin each
+        # other action to a commit SHA.
+        "SonarSource/*": ref-pin
+        "*": hash-pin
+  # actionlint does not know the $/ syntax of this audit yet.
+  self-repository:
+    disable: true
