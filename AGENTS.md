@@ -90,10 +90,12 @@ commands from the repository root.
   changes in `docs/`. [CONTRIBUTING.md](CONTRIBUTING.md#documentation) tells
   where the text of each page comes from.
 - For documentation or workflow changes, run the applicable checks from
-  `.pre-commit-config.yaml`:
+  `.pre-commit-config.yaml`. Some hooks need the tools of `.mise.toml` on
+  `PATH`. Run `mise install` first, and use `mise exec` when mise is not
+  activated in the shell:
 
   ```bash
-  pre-commit run --files <changed-files>
+  mise exec -- pre-commit run --files <changed-files>
   ```
 
 Report which checks ran and distinguish failures, skipped checks, and

@@ -19,4 +19,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # Some hooks of .pre-commit-config.yaml need these tools on PATH. The
+      # hooks do not need the GitHub token of mise.
+      - uses: SonarSource/mise-action-wrapper@v2
+        with:
+          install_args: shellcheck
+          persist_github_token: false
       - uses: SonarSource/gh-action_pre-commit@v2
