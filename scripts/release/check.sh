@@ -14,7 +14,7 @@ mkdir -m 700 "${GNUPGHOME}"
 
 version="$(scripts/release/build.sh --snapshot)"
 
-passphrase="release-check"
+passphrase="$(gpg --batch --gen-random 1 24 | base64)"
 gpg --batch --quiet --pinentry-mode loopback --passphrase "${passphrase}" \
   --quick-generate-key "Release check <release-check@example.invalid>" rsa3072 cert 1d
 primary="$(gpg --batch --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
