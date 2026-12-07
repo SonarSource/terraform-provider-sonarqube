@@ -53,6 +53,9 @@ jobs:
       # The test of the Automatic Analysis default of an organization attaches
       # its organization to this enterprise.
       SONARQUBE_TEST_ENTERPRISE_KEY: ${{ vars.SONARQUBE_TEST_ENTERPRISE_KEY }}
+      # An analyzed project with branches for the portfolio test. The test
+      # skips when the variable is not set.
+      SONARQUBE_TEST_PORTFOLIO_PROJECT: ${{ vars.SONARQUBE_TEST_PORTFOLIO_PROJECT }}
     steps:
       - name: Check the repository variable
         env:

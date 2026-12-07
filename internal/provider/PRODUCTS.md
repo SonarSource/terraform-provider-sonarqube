@@ -35,6 +35,7 @@ will also work on SonarQube Server when the provider supports it.
 | `sonarqube_cloud_scoped_organization_token` | SonarQube Cloud | The token belongs to an organization. SonarQube Server tokens belong to users and have a different lifecycle. |
 | `sonarqube_cloud_enterprise` | SonarQube Cloud | A SonarQube Cloud enterprise groups organizations under one license. SonarQube Server has no organizations and no enterprise entity. |
 | `sonarqube_cloud_enterprise_organization` | SonarQube Cloud | It attaches an organization to an enterprise. SonarQube Server has no organizations and no enterprise entity. |
+| `sonarqube_cloud_portfolio` | SonarQube Cloud | A SonarQube Cloud portfolio belongs to an enterprise, has a UUID and selects projects by organization too. A SonarQube Server portfolio has a key that the user sets, which is a required attribute and the import ID, and its selection modes are different. |
 
 ## Data sources
 
