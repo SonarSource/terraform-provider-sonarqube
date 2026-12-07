@@ -79,6 +79,7 @@ permissions `admin`, `scan` and `provisioning`:
 | Function | Endpoint | Surface | Public or internal | SOT |
 | --- | --- | --- | --- | --- |
 | `GetOrganization` | `GET {api_url}/organizations/organizations?organizationKey=` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-organizations-external-1-0-3#/organizations/list-organizations) | Yes |
+| `FindOrganizationsByUUID` | `GET {api_url}/organizations/organizations?ids=` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-organizations-external-1-0-3#/organizations/list-organizations) | Not checked |
 | `CreateOrganization` | `POST {url}/api/organizations/create` | Web API v1 | Internal | No (401) |
 | `UpdateOrganization` | `POST {url}/api/organizations/update` | Web API v1 | Internal | No (401) |
 | `UpdateOrganizationKey` | `POST {url}/api/organizations/update_key` | Web API v1 | Internal | No (401) |
@@ -140,11 +141,11 @@ permissions `admin`, `scan` and `provisioning`:
 | Function | Endpoint | Surface | Public or internal | SOT |
 | --- | --- | --- | --- | --- |
 | `GetProject`, `GetProjectInOrganization` | `GET {api_url}/projects/projects?keys=&organizationIds=` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-projectsexternal-0-0-1#/Projects/getProjects) | Public projects only |
-| `FindProjectsByKey`, `FindProjectsByID` | `GET {api_url}/projects/projects?keys=&organizationIds=&pageIndex=&pageSize=`, or with `ids=` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-projectsexternal-0-0-1#/Projects/getProjects) | Public projects only |
+| `FindProjectsByKey`, `FindProjectsByID` | `GET {api_url}/projects/projects?keys=&organizationIds=&pageIndex=&pageSize=`, or with `ids=`, or without `organizationIds` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-projectsexternal-0-0-1#/Projects/getProjects) | Public projects only |
 | `CreateProject` | `POST {url}/api/projects/create` | Web API v1 | [Public](https://sonarcloud.io/web_api/api/projects/create) | Yes |
 | `UpdateProjectKey` | `POST {url}/api/projects/update_key` | Web API v1 | [Public](https://sonarcloud.io/web_api/api/projects/update_key) | No (404) |
 | `DeleteProject` | `POST {url}/api/projects/delete` | Web API v1 | [Public](https://sonarcloud.io/web_api/api/projects/delete) | No (401) |
-| `GetMainBranch` | `GET {url}/api/project_branches/list?project=` | Web API v1 | [Public](https://sonarcloud.io/web_api/api/project_branches/list) | Not checked |
+| `GetMainBranch`, `ListProjectBranches` | `GET {url}/api/project_branches/list?project=` | Web API v1 | [Public](https://sonarcloud.io/web_api/api/project_branches/list) | Not checked |
 | `RenameMainBranch` | `POST {url}/api/project_branches/rename` | Web API v1 | [Public](https://sonarcloud.io/web_api/api/project_branches/rename) | Not checked |
 | `SearchProjectKeys` | `GET {url}/api/projects/search?organization=&q=&p=&ps=` | Web API v1 | [Public](https://sonarcloud.io/web_api/api/projects/search) | Yes, not `provisioning` only |
 
@@ -152,8 +153,8 @@ permissions `admin`, `scan` and `provisioning`:
   UUID in `id`.
 * `keys` and `ids` take one comma-separated value. The client sends at most 50
   values in one request.
-* The Web API v2 project list has no main branch name, so the client reads it
-  from the branch list.
+* Web API v2 has no branch list, so the client reads the branches from
+  Web API v1. The ID of the main branch is the UUID of the project.
 * `rename` renames the main branch in place, and the project keeps its history.
   `api/projects/create` has a `branch` parameter, but it changes the project
   key, so the provider does not use it.
@@ -306,3 +307,21 @@ permissions `admin`, `scan` and `provisioning`:
 
 * A detach of the last organization also deletes the enterprise, so the
   resource refuses it.
+
+## Portfolios (`portfolios.go`)
+
+| Function | Endpoint | Surface | Public or internal | SOT |
+| --- | --- | --- | --- | --- |
+| `CreatePortfolio` | `POST {api_url}/enterprises/portfolios` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No (403) |
+| `GetPortfolio` | `GET {api_url}/enterprises/portfolios/{id}` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No (403) |
+| `ListPortfolios` | `GET {api_url}/enterprises/portfolios?enterpriseId=&pageIndex=&pageSize=` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No |
+| `UpdatePortfolio` | `PATCH {api_url}/enterprises/portfolios/{id}` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No (403) |
+| `DeletePortfolio` | `DELETE {api_url}/enterprises/portfolios/{id}` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No (403) |
+
+* A portfolio selects branches by branch ID, and organizations by UUIDv4.
+* The API ignores the fields of a selection mode when the request has no
+  `selection`, so each request sends it.
+* The API drops an unknown branch ID or organization ID, and it accepts a
+  branch that is not long-lived. The provider checks them first.
+* A deleted project or branch disappears from the portfolio.
+* `ListPortfolios` returns root portfolios only. The sweeper uses it.

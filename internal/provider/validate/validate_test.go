@@ -50,3 +50,17 @@ func TestProjectKey(t *testing.T) {
 		}
 	}
 }
+
+func TestTrimmed(t *testing.T) {
+	t.Parallel()
+	for _, value := range []string{"a", "^A.*", "release 1", "a\nb"} {
+		if hasError(t, validate.Trimmed(), value) {
+			t.Errorf("Trimmed() refused %q", value)
+		}
+	}
+	for _, value := range []string{"", " ", " a", "a ", "a\n", "\ta", "\va", "a\u00a0", "\u3000a"} {
+		if !hasError(t, validate.Trimmed(), value) {
+			t.Errorf("Trimmed() accepted %q", value)
+		}
+	}
+}

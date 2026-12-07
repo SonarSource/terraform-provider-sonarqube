@@ -414,6 +414,12 @@ const (
 	EnvTestEnterpriseKey = "SONARQUBE_TEST_ENTERPRISE_KEY"
 )
 
+// EnvTestPortfolioProject names an analyzed project in an organization of the
+// enterprise of EnvTestEnterpriseKey. The project must have a long-lived
+// branch other than the main branch, and a short-lived branch. Only an
+// analysis makes a branch, so the tests cannot make one.
+const EnvTestPortfolioProject = "SONARQUBE_TEST_PORTFOLIO_PROJECT"
+
 // GitLabSelfManaged holds the values of the GitLab Self-Managed variables.
 type GitLabSelfManaged struct {
 	URL, Group, Token, SecondToken, EnterpriseKey string

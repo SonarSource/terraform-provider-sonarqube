@@ -80,16 +80,11 @@ func (c *Client) DeleteProject(ctx context.Context, key string) error {
 
 // GetMainBranch returns the name of the main branch of a project.
 func (c *Client) GetMainBranch(ctx context.Context, projectKey string) (string, error) {
-	var result struct {
-		Branches []struct {
-			Name   string `json:"name"`
-			IsMain bool   `json:"isMain"`
-		} `json:"branches"`
-	}
-	if err := c.get(ctx, "/api/project_branches/list", url.Values{"project": {projectKey}}, &result); err != nil {
+	branches, err := c.ListProjectBranches(ctx, projectKey)
+	if err != nil {
 		return "", err
 	}
-	for _, branch := range result.Branches {
+	for _, branch := range branches {
 		if branch.IsMain {
 			return branch.Name, nil
 		}
@@ -159,13 +154,16 @@ func filterChunks(values []string) []string {
 }
 
 // FindProjectsByKey returns the projects of the organization that have one of
-// the keys. A key without a project is absent from the result.
+// the keys. A key without a project is absent from the result. An empty
+// organizationID finds the projects of all organizations: a project key is
+// unique on the instance.
 func (c *Client) FindProjectsByKey(ctx context.Context, organizationID string, keys []string) ([]Project, error) {
 	return c.findProjects(ctx, organizationID, "keys", keys)
 }
 
 // FindProjectsByID returns the projects of the organization that have one of
-// the UUIDs. A UUID without a project is absent from the result.
+// the UUIDs. A UUID without a project is absent from the result. An empty
+// organizationID finds the projects of all organizations.
 func (c *Client) FindProjectsByID(ctx context.Context, organizationID string, ids []string) ([]Project, error) {
 	return c.findProjects(ctx, organizationID, "ids", ids)
 }
@@ -188,7 +186,10 @@ func (c *Client) findProjects(ctx context.Context, organizationID, filter string
 
 func (c *Client) projectPage(ctx context.Context, organizationID, filter, value string, page int) ([]Project, int, error) {
 	const pageSize = 500
-	params := url.Values{filter: {value}, "organizationIds": {organizationID}, "pageIndex": {strconv.Itoa(page)}, "pageSize": {strconv.Itoa(pageSize)}}
+	params := url.Values{filter: {value}, "pageIndex": {strconv.Itoa(page)}, "pageSize": {strconv.Itoa(pageSize)}}
+	if organizationID != "" {
+		params.Set("organizationIds", organizationID)
+	}
 	var result struct {
 		Projects []Project `json:"projects"`
 		Page     *struct {
@@ -202,9 +203,33 @@ func (c *Client) projectPage(ctx context.Context, organizationID, filter, value 
 		return nil, 0, fmt.Errorf("the project list has no valid collection or page total")
 	}
 	for _, project := range result.Projects {
-		if project.ID == "" || project.Key == "" || project.OrganizationID != organizationID {
+		if project.ID == "" || project.Key == "" || (organizationID != "" && project.OrganizationID != organizationID) {
 			return nil, 0, fmt.Errorf("the project list contains a missing ID or key, or a different organization")
 		}
 	}
 	return result.Projects, *result.Page.Total, nil
+}
+
+// ProjectBranch is a branch of a project. The ID of the main branch is the
+// UUID of the project.
+type ProjectBranch struct {
+	ID     string `json:"branchId"`
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	IsMain bool   `json:"isMain"`
+}
+
+// BranchTypeLong is the type of a long-lived branch.
+const BranchTypeLong = "LONG"
+
+// ListProjectBranches returns the branches of a project. Web API v2 has no
+// branch list.
+func (c *Client) ListProjectBranches(ctx context.Context, projectKey string) ([]ProjectBranch, error) {
+	var result struct {
+		Branches []ProjectBranch `json:"branches"`
+	}
+	if err := c.get(ctx, "/api/project_branches/list", url.Values{"project": {projectKey}}, &result); err != nil {
+		return nil, err
+	}
+	return result.Branches, nil
 }

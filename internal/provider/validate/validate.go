@@ -3,7 +3,10 @@
 package validate
 
 import (
+	"context"
+	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -28,6 +31,33 @@ func OrganizationKey() []validator.String {
 		stringvalidator.RegexMatches(OrganizationKeyPattern,
 			"must hold lower-case letters, digits, underscores, plus signs and dashes only, "+
 				"with no leading dash, no trailing dash and no two dashes in a row"),
+	}
+}
+
+// Trimmed is the schema validation for a nonempty value that the server trims.
+// A value with leading or trailing whitespace would show a change in each
+// plan.
+func Trimmed() []validator.String {
+	return []validator.String{trimmedValidator{}}
+}
+
+type trimmedValidator struct{}
+
+func (trimmedValidator) Description(context.Context) string {
+	return "must not be empty or start or end with whitespace"
+}
+
+func (v trimmedValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (v trimmedValidator) ValidateString(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	if value := req.ConfigValue.ValueString(); value == "" || strings.TrimSpace(value) != value {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid attribute value",
+			fmt.Sprintf("Attribute %s %s, got: %q", req.Path, v.Description(ctx), value))
 	}
 }
 
