@@ -168,3 +168,18 @@ func (c *Client) GetCurrentPlan(ctx context.Context, organizationUUID string) (s
 	}
 	return strings.ToLower(answer.PlanKey), nil
 }
+
+// FindOrganizationsByUUID returns the organizations that have one of the
+// UUIDv4 identifiers. An identifier without an organization is absent from the
+// result.
+func (c *Client) FindOrganizationsByUUID(ctx context.Context, uuids []string) ([]Organization, error) {
+	var all []Organization
+	for _, chunk := range filterChunks(uuids) {
+		var result []Organization
+		if err := c.apiGet(ctx, "/organizations/organizations", url.Values{"ids": {chunk}}, &result); err != nil {
+			return nil, err
+		}
+		all = append(all, result...)
+	}
+	return all, nil
+}

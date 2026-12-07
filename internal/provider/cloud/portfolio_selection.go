@@ -1,0 +1,273 @@
+package cloud
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	"github.com/SonarSource/terraform-provider-sonarqube/internal/client"
+)
+
+// This file maps the selection attributes of sonarqube_cloud_portfolio to the
+// API and back. The API names projects by branch ID and organizations by
+// UUIDv4, and the configuration names them by key.
+
+// selectionOf returns the mode of a plan. The config validators permit at most
+// one mode attribute.
+func selectionOf(model portfolioModel) string {
+	switch {
+	case !model.Projects.IsNull():
+		return client.PortfolioSelectionProjects
+	case !model.Tags.IsNull():
+		return client.PortfolioSelectionTags
+	case !model.Organizations.IsNull():
+		return client.PortfolioSelectionOrganizations
+	case !model.RegularExpression.IsNull():
+		return client.PortfolioSelectionRegex
+	}
+	return client.PortfolioSelectionNone
+}
+
+// definition turns the plan into what the API writes. The API drops an unknown
+// branch or organization and accepts a short-lived branch, so the lookups
+// refuse them first.
+func (r *portfolioResource) definition(ctx context.Context, plan portfolioModel, diagnostics *diag.Diagnostics) client.PortfolioDefinition {
+	definition := client.PortfolioDefinition{
+		Name:              plan.Name.ValueString(),
+		Description:       plan.Description.ValueString(),
+		Selection:         selectionOf(plan),
+		RegularExpression: plan.RegularExpression.ValueString(),
+		Branch:            plan.Branch.ValueString(),
+	}
+	switch definition.Selection {
+	case client.PortfolioSelectionProjects:
+		definition.BranchIDs = r.branchIDs(ctx, plan.Projects, diagnostics)
+	case client.PortfolioSelectionTags:
+		diagnostics.Append(plan.Tags.ElementsAs(ctx, &definition.Tags, false)...)
+	case client.PortfolioSelectionOrganizations:
+		definition.OrganizationIDs = r.organizationIDs(ctx, plan.EnterpriseID.ValueString(), plan.Organizations, diagnostics)
+	}
+	return definition
+}
+
+// setFrom writes the portfolio into the model. prior holds the branch of each
+// project in the state, so that a main branch that the configuration names
+// keeps its name. SonarQube Cloud removes a deleted project or branch from the
+// portfolio, so the plan shows the change.
+func (r *portfolioResource) setFrom(ctx context.Context, model *portfolioModel, portfolio *client.Portfolio,
+	prior map[string]types.String, diagnostics *diag.Diagnostics) {
+	model.ID = types.StringValue(portfolio.ID)
+	model.EnterpriseID = types.StringValue(portfolio.EnterpriseID)
+	model.Name = types.StringValue(portfolio.Name)
+	model.Description = types.StringValue(portfolio.Description)
+	model.Projects = types.SetNull(portfolioProjectType)
+	model.Tags = types.SetNull(types.StringType)
+	model.Organizations = types.SetNull(types.StringType)
+	model.RegularExpression = types.StringNull()
+	model.Branch = types.StringNull()
+
+	switch portfolio.Selection {
+	case client.PortfolioSelectionProjects:
+		model.Projects = r.projectEntries(ctx, portfolio.Projects, prior, diagnostics)
+	case client.PortfolioSelectionTags:
+		model.Tags = stringSet(ctx, portfolio.Tags, diagnostics)
+	case client.PortfolioSelectionOrganizations:
+		model.Organizations = stringSet(ctx, r.organizationKeys(ctx, portfolio.OrganizationIDs, diagnostics), diagnostics)
+	case client.PortfolioSelectionRegex:
+		model.RegularExpression = types.StringValue(portfolio.RegularExpression)
+	case client.PortfolioSelectionNone:
+	default:
+		diagnostics.AddError("Unknown portfolio selection", "The portfolio "+portfolio.ID+" has the selection "+
+			portfolio.Selection+", which this provider version does not support.")
+	}
+	if client.IsAutomaticSelection(portfolio.Selection) && portfolio.BranchKey != "" {
+		model.Branch = types.StringValue(portfolio.BranchKey)
+	}
+}
+
+// projectBranches returns the branch of each projects entry of a state.
+func projectBranches(ctx context.Context, set types.Set, diagnostics *diag.Diagnostics) map[string]types.String {
+	result := map[string]types.String{}
+	if set.IsNull() || set.IsUnknown() {
+		return result
+	}
+	var entries []portfolioProjectModel
+	diagnostics.Append(set.ElementsAs(ctx, &entries, false)...)
+	for _, entry := range entries {
+		result[entry.Key.ValueString()] = entry.Branch
+	}
+	return result
+}
+
+func (r *portfolioResource) branchIDs(ctx context.Context, set types.Set, diagnostics *diag.Diagnostics) []string {
+	var entries []portfolioProjectModel
+	diagnostics.Append(set.ElementsAs(ctx, &entries, false)...)
+	if diagnostics.HasError() {
+		return nil
+	}
+	keys := make([]string, len(entries))
+	for i, entry := range entries {
+		keys[i] = entry.Key.ValueString()
+	}
+	found, err := r.client.FindProjectsByKey(ctx, "", keys)
+	if err != nil {
+		diagnostics.AddError("Cannot read the projects of the portfolio", err.Error())
+		return nil
+	}
+	var ids []string
+	for _, entry := range entries {
+		key := entry.Key.ValueString()
+		if !slices.ContainsFunc(found, func(p client.Project) bool { return p.Key == key }) {
+			diagnostics.AddAttributeError(path.Root("projects"), "Project "+key+" not found",
+				"No project with this key was found. Check the key, and check that the token user can browse the project.")
+			continue
+		}
+		if branch, ok := r.findBranch(ctx, key, entry.Branch, diagnostics); ok {
+			ids = append(ids, branch.ID)
+		}
+	}
+	return ids
+}
+
+// findBranch finds the branch of a projects entry: the main branch when the
+// name is null.
+func (r *portfolioResource) findBranch(ctx context.Context, key string, name types.String, diagnostics *diag.Diagnostics) (client.ProjectBranch, bool) {
+	branches, ok := r.listBranches(ctx, key, diagnostics)
+	if !ok {
+		return client.ProjectBranch{}, false
+	}
+	i := slices.IndexFunc(branches, func(b client.ProjectBranch) bool {
+		if name.IsNull() {
+			return b.IsMain
+		}
+		return b.Name == name.ValueString()
+	})
+	switch {
+	case i < 0 && name.IsNull():
+		diagnostics.AddAttributeError(path.Root("projects"), "Project "+key+" has no main branch",
+			"The branch list of the project has no main branch.")
+	case i < 0:
+		diagnostics.AddAttributeError(path.Root("projects"), "Branch "+name.ValueString()+" of the project "+key+" not found",
+			"The project has no branch with this name. Branch names are case-sensitive. An analysis of the branch makes it.")
+	case branches[i].Type != client.BranchTypeLong:
+		diagnostics.AddAttributeError(path.Root("projects"), "Branch "+branches[i].Name+" of the project "+key+" is not a long-lived branch",
+			"A portfolio can select only long-lived branches. The branch type is "+branches[i].Type+".")
+	default:
+		return branches[i], true
+	}
+	return client.ProjectBranch{}, false
+}
+
+// listBranches reads the branches of a project. A project that was deleted
+// since the last call has none.
+func (r *portfolioResource) listBranches(ctx context.Context, key string, diagnostics *diag.Diagnostics) ([]client.ProjectBranch, bool) {
+	branches, err := r.client.ListProjectBranches(ctx, key)
+	if errors.Is(err, client.ErrNotFound) {
+		return nil, true
+	}
+	if err != nil {
+		diagnostics.AddError("Cannot read the branches of the project "+key, err.Error())
+		return nil, false
+	}
+	return branches, true
+}
+
+// projectEntries finds the key and the branch name of each selected branch.
+func (r *portfolioResource) projectEntries(ctx context.Context, selected []client.PortfolioProject,
+	prior map[string]types.String, diagnostics *diag.Diagnostics) types.Set {
+	entries := []portfolioProjectModel{}
+	ids := make([]string, len(selected))
+	for i, s := range selected {
+		ids[i] = s.ProjectID
+	}
+	projects, err := r.client.FindProjectsByID(ctx, "", ids)
+	if err != nil {
+		diagnostics.AddError("Cannot read the projects of the portfolio", err.Error())
+		return types.SetNull(portfolioProjectType)
+	}
+	for _, project := range projects {
+		branches, ok := r.listBranches(ctx, project.Key, diagnostics)
+		if !ok {
+			return types.SetNull(portfolioProjectType)
+		}
+		for _, branch := range branches {
+			if slices.Contains(selected, client.PortfolioProject{ProjectID: project.ID, BranchID: branch.ID}) {
+				entries = append(entries, portfolioProjectModel{Key: types.StringValue(project.Key), Branch: branchValue(branch, prior[project.Key])})
+			}
+		}
+	}
+	set, d := types.SetValueFrom(ctx, portfolioProjectType, entries)
+	diagnostics.Append(d...)
+	return set
+}
+
+// branchValue is null for the main branch, unless the configuration names
+// it, and the name for other branches.
+func branchValue(branch client.ProjectBranch, prior types.String) types.String {
+	if branch.IsMain && prior.ValueString() != branch.Name {
+		return types.StringNull()
+	}
+	return types.StringValue(branch.Name)
+}
+
+// organizationIDs finds the UUIDv4 of each organization, and refuses one that
+// is not in the enterprise.
+func (r *portfolioResource) organizationIDs(ctx context.Context, enterpriseID string, set types.Set, diagnostics *diag.Diagnostics) []string {
+	var keys []string
+	diagnostics.Append(set.ElementsAs(ctx, &keys, false)...)
+	if diagnostics.HasError() {
+		return nil
+	}
+	relations, err := r.client.ListEnterpriseOrganizationsOfEnterprise(ctx, enterpriseID)
+	if err != nil {
+		diagnostics.AddError("Cannot read the organizations of the enterprise "+enterpriseID, err.Error()+userTokenHint)
+		return nil
+	}
+	var ids []string
+	for _, key := range keys {
+		org, ok := lookupOrganization(ctx, r.client, key, path.Root("organizations"), diagnostics)
+		if !ok {
+			continue
+		}
+		if !slices.ContainsFunc(relations, func(relation client.EnterpriseOrganization) bool { return relation.Matches(org) }) {
+			diagnostics.AddAttributeError(path.Root("organizations"), "Organization "+key+" is not in the enterprise",
+				"A portfolio can select only organizations of its enterprise. Attach the organization with "+
+					"sonarqube_cloud_enterprise_organization first.")
+			continue
+		}
+		ids = append(ids, org.UUIDV4)
+	}
+	return ids
+}
+
+// organizationKeys finds the key of each organization. An organization that
+// was deleted is left out.
+func (r *portfolioResource) organizationKeys(ctx context.Context, ids []string, diagnostics *diag.Diagnostics) []string {
+	if len(ids) == 0 {
+		return nil
+	}
+	organizations, err := r.client.FindOrganizationsByUUID(ctx, ids)
+	if err != nil {
+		diagnostics.AddError("Cannot read the organizations of the portfolio", err.Error())
+		return nil
+	}
+	var keys []string
+	for _, org := range organizations {
+		if slices.Contains(ids, org.UUIDV4) {
+			keys = append(keys, org.Key)
+		}
+	}
+	return keys
+}
+
+// stringSet is an empty set, not a null one, for an empty list: the mode has
+// no values, and the plan shows that.
+func stringSet(ctx context.Context, values []string, diagnostics *diag.Diagnostics) types.Set {
+	set, d := types.SetValueFrom(ctx, types.StringType, append([]string{}, values...))
+	diagnostics.Append(d...)
+	return set
+}

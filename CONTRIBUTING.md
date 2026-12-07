@@ -77,7 +77,7 @@ Cloud instance. Do not run them against production.
 
 Run the acceptance tests with `make testacc`. It sets `TF_ACC=1`, runs the
 tests, and fails when a test skips, except the ones that `ALLOWED_SKIP` in the
-`Makefile` names. It needs `SONARQUBE_URL` and `SONARQUBE_TOKEN`, and six more variables:
+`Makefile` names. It needs `SONARQUBE_URL` and `SONARQUBE_TOKEN`, and seven more variables:
 
 * `SONARQUBE_TEST_ALLOWED_HOSTS`: the hosts where a test may make and delete
   an organization, separated by commas. An entry allows its sub-domains as
@@ -127,8 +127,15 @@ tests, and fails when a test skips, except the ones that `ALLOWED_SKIP` in the
   user administers, for the test of
   `sonarqube_cloud_organization_automatic_analysis`. Only an organization on
   the Enterprise plan accepts the setting, so the test attaches its
-  organization to this enterprise. The tests of GitLab Self-Managed use it
-  too (see below).
+  organization to this enterprise. The test of `sonarqube_cloud_portfolio`
+  attaches its organization to this enterprise too, and makes its portfolio
+  there. The tests of GitLab Self-Managed use it too (see below).
+* `SONARQUBE_TEST_PORTFOLIO_PROJECT`: the key of an analyzed project in an
+  organization of the enterprise above. The project must have a long-lived
+  branch other than the main branch, and a short-lived branch. Only an
+  analysis makes a branch, so a test cannot make them. The test that selects a
+  branch in a portfolio uses it. When the variable is not set, that test
+  skips, and `make testacc` allows the skip.
 
 Set `SONARQUBE_TEST_SOT_TOKEN` to run the acceptance tests with a scoped
 organization token. Make the token for `SONARQUBE_TEST_ORGANIZATION`, with

@@ -245,6 +245,7 @@ func (p *sonarqubeProvider) Resources(_ context.Context) []func() resource.Resou
 		cloud.NewScopedOrganizationTokenResource,
 		cloud.NewEnterpriseResource,
 		cloud.NewEnterpriseOrganizationResource,
+		cloud.NewPortfolioResource,
 	}
 }
 
