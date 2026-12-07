@@ -1,7 +1,7 @@
 [tools]
 go = "1.27.4"
 # .github/actions/setup-release-tools reads this version.
-goreleaser = "2.18.2"
+goreleaser = "2.20.3"
 pre-commit = "4.7.0"
 # The pre-commit hooks of .pre-commit-config.yaml use these versions. The
 # pre-commit workflow installs them.
