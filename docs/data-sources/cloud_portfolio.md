@@ -49,10 +49,35 @@ output "backend_portfolio_id" {
 - `organizations` (Set of String) Keys of the organizations that select the projects, or null for another selection mode.
 - `projects` (Attributes Set) The selected project branches, or null for another selection mode. (see [below for nested schema](#nestedatt--projects))
 - `regular_expression` (String) The regular expression that selects the projects, or null for another selection mode.
+- `sub_portfolios` (Attributes Map) The sub-portfolios at all depths, by sub-portfolio UUID. (see [below for nested schema](#nestedatt--sub_portfolios))
 - `tags` (Set of String) The project tags that select the projects, or null for another selection mode.
 
 <a id="nestedatt--projects"></a>
 ### Nested Schema for `projects`
+
+Read-Only:
+
+- `branch` (String) Name of the branch, or null for the main branch.
+- `key` (String) Key of the project.
+
+
+<a id="nestedatt--sub_portfolios"></a>
+### Nested Schema for `sub_portfolios`
+
+Read-Only:
+
+- `branch` (String) The branch of an automatic selection mode, or null for the main branches.
+- `description` (String) Description of the sub-portfolio.
+- `id` (String) UUID of the sub-portfolio.
+- `name` (String) Name of the sub-portfolio.
+- `organizations` (Set of String) Keys of the organizations that select the projects, or null for another selection mode.
+- `parent` (String) UUID of the parent sub-portfolio, which is also its key in this map, or null under the root portfolio.
+- `projects` (Attributes Set) The selected project branches, or null for another selection mode. (see [below for nested schema](#nestedatt--sub_portfolios--projects))
+- `regular_expression` (String) The regular expression that selects the projects, or null for another selection mode.
+- `tags` (Set of String) The project tags that select the projects, or null for another selection mode.
+
+<a id="nestedatt--sub_portfolios--projects"></a>
+### Nested Schema for `sub_portfolios.projects`
 
 Read-Only:
 
