@@ -8,6 +8,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -69,7 +70,7 @@ func TestPortfolioFindBranch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var diagnostics diag.Diagnostics
-			branch, ok := r.findBranch(t.Context(), "project-b", tc.branch, &diagnostics)
+			branch, ok := r.findBranch(t.Context(), "project-b", tc.branch, path.Root("projects"), &diagnostics)
 			if tc.wantErr != "" {
 				providertest.AssertDiagnosticsContain(t, diagnostics, tc.wantErr)
 				return
@@ -85,7 +86,7 @@ func TestPortfolioRefusesAnOrganizationOutsideTheEnterprise(t *testing.T) {
 	r := newFakePortfolioAPI(t)
 	var diagnostics diag.Diagnostics
 	set := types.SetValueMust(types.StringType, []attr.Value{types.StringValue("my-org"), types.StringValue("other-org")})
-	ids := r.organizationIDs(t.Context(), "e", set, &diagnostics)
+	ids := r.organizationIDs(t.Context(), "e", set, path.Root("organizations"), &diagnostics)
 	providertest.AssertDiagnosticsContain(t, diagnostics, "Organization other-org is not in the enterprise")
 	if len(ids) != 1 || ids[0] != providertest.FakeOrganizationUUID {
 		t.Errorf("ids = %v, want the UUIDv4 of my-org", ids)
@@ -108,7 +109,7 @@ func TestPortfolioSetFromProjects(t *testing.T) {
 			{ProjectID: projectBID, BranchID: releaseID},
 			{ProjectID: deletedID, BranchID: deletedID},
 		},
-	}, projectBranches(t.Context(), model.Projects, &diagnostics), &diagnostics)
+	}, model, &diagnostics)
 	if diagnostics.HasError() {
 		t.Fatal(diagnostics)
 	}
@@ -129,7 +130,7 @@ func TestPortfolioSetFromImportLeavesTheMainBranchNull(t *testing.T) {
 	model := nullPortfolioModel()
 	var diagnostics diag.Diagnostics
 	r.setFrom(t.Context(), &model, &client.Portfolio{Selection: client.PortfolioSelectionProjects,
-		Projects: []client.PortfolioProject{{ProjectID: projectAID, BranchID: projectAID}}}, nil, &diagnostics)
+		Projects: []client.PortfolioProject{{ProjectID: projectAID, BranchID: projectAID}}}, nullPortfolioModel(), &diagnostics)
 	var entries []portfolioProjectModel
 	model.Projects.ElementsAs(t.Context(), &entries, false)
 	if len(entries) != 1 || !entries[0].Branch.IsNull() {
@@ -142,7 +143,7 @@ func TestPortfolioSetFromOrganizations(t *testing.T) {
 	model := nullPortfolioModel()
 	var diagnostics diag.Diagnostics
 	r.setFrom(t.Context(), &model, &client.Portfolio{Selection: client.PortfolioSelectionOrganizations,
-		OrganizationIDs: []string{providertest.FakeOrganizationUUID}, BranchKey: "dev"}, nil, &diagnostics)
+		OrganizationIDs: []string{providertest.FakeOrganizationUUID}, BranchKey: "dev"}, nullPortfolioModel(), &diagnostics)
 	if diagnostics.HasError() {
 		t.Fatal(diagnostics)
 	}
@@ -164,6 +165,12 @@ func TestPortfolioBranchNeedsAnAutomaticMode(t *testing.T) {
 func nullPortfolioModel() portfolioModel {
 	return portfolioModel{
 		ID: types.StringNull(), EnterpriseID: types.StringValue("e"), Name: types.StringValue("n"), Description: types.StringValue(""),
+		portfolioSelectionModel: nullSelection(), SubPortfolios: types.MapNull(subPortfolioType),
+	}
+}
+
+func nullSelection() portfolioSelectionModel {
+	return portfolioSelectionModel{
 		Projects: types.SetNull(portfolioProjectType), Tags: types.SetNull(types.StringType), Organizations: types.SetNull(types.StringType),
 		RegularExpression: types.StringNull(), Branch: types.StringNull(),
 	}

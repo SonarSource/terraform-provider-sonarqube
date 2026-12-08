@@ -38,36 +38,50 @@ func (d *portfolioDataSource) Metadata(_ context.Context, req datasource.Metadat
 
 func (d *portfolioDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	nonEmpty := []validator.String{stringvalidator.LengthAtLeast(1)}
-	stringSetAttribute := schema.SetAttribute{Computed: true, ElementType: types.StringType}
-	tags, organizations := stringSetAttribute, stringSetAttribute
-	tags.MarkdownDescription = "The project tags that select the projects, or null for another selection mode."
-	organizations.MarkdownDescription = "Keys of the organizations that select the projects, or null for another selection mode."
+	subPortfolio := portfolioSelectionDataSourceAttributes()
+	subPortfolio["id"] = schema.StringAttribute{Computed: true, MarkdownDescription: "UUID of the sub-portfolio."}
+	subPortfolio["parent"] = schema.StringAttribute{Computed: true,
+		MarkdownDescription: "UUID of the parent sub-portfolio, which is also its key in this map, or null under the root portfolio."}
+	subPortfolio["name"] = schema.StringAttribute{Computed: true, MarkdownDescription: "Name of the sub-portfolio."}
+	subPortfolio["description"] = schema.StringAttribute{Computed: true, MarkdownDescription: "Description of the sub-portfolio."}
+	attributes := portfolioSelectionDataSourceAttributes()
+	attributes["id"] = schema.StringAttribute{Optional: true, Computed: true, Validators: nonEmpty,
+		MarkdownDescription: "UUID of the portfolio to read. Set `id`, or `enterprise_id` and `name`."}
+	attributes["enterprise_id"] = schema.StringAttribute{Optional: true, Computed: true,
+		Validators:          append(nonEmpty, stringvalidator.ConflictsWith(path.MatchRoot("id"))),
+		MarkdownDescription: "UUID of the enterprise in which to find the portfolio by `name`."}
+	attributes["name"] = schema.StringAttribute{Optional: true, Computed: true,
+		Validators:          append(nonEmpty, stringvalidator.AlsoRequires(path.MatchRoot("enterprise_id"))),
+		MarkdownDescription: "Name of the portfolio to read. Exactly one root portfolio of the enterprise must have this name."}
+	attributes["description"] = schema.StringAttribute{Computed: true, MarkdownDescription: "Description of the portfolio."}
+	attributes["sub_portfolios"] = schema.MapNestedAttribute{Computed: true,
+		MarkdownDescription: "The sub-portfolios at all depths, by sub-portfolio UUID.",
+		NestedObject:        schema.NestedAttributeObject{Attributes: subPortfolio}}
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Reads one root portfolio of a SonarQube Cloud enterprise, by its UUID or by its name. " +
 			"The provider must use a user token. Scoped organization tokens are not supported.",
-		Attributes: map[string]schema.Attribute{
-			"id": schema.StringAttribute{Optional: true, Computed: true, Validators: nonEmpty,
-				MarkdownDescription: "UUID of the portfolio to read. Set `id`, or `enterprise_id` and `name`."},
-			"enterprise_id": schema.StringAttribute{Optional: true, Computed: true,
-				Validators:          append(nonEmpty, stringvalidator.ConflictsWith(path.MatchRoot("id"))),
-				MarkdownDescription: "UUID of the enterprise in which to find the portfolio by `name`."},
-			"name": schema.StringAttribute{Optional: true, Computed: true,
-				Validators:          append(nonEmpty, stringvalidator.AlsoRequires(path.MatchRoot("enterprise_id"))),
-				MarkdownDescription: "Name of the portfolio to read. Exactly one root portfolio of the enterprise must have this name."},
-			"description": schema.StringAttribute{Computed: true, MarkdownDescription: "Description of the portfolio."},
-			"projects": schema.SetNestedAttribute{Computed: true,
-				MarkdownDescription: "The selected project branches, or null for another selection mode.",
-				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-					"key":    schema.StringAttribute{Computed: true, MarkdownDescription: "Key of the project."},
-					"branch": schema.StringAttribute{Computed: true, MarkdownDescription: "Name of the branch, or null for the main branch."},
-				}}},
-			"tags":          tags,
-			"organizations": organizations,
-			"regular_expression": schema.StringAttribute{Computed: true,
-				MarkdownDescription: "The regular expression that selects the projects, or null for another selection mode."},
-			"branch": schema.StringAttribute{Computed: true,
-				MarkdownDescription: "The branch of an automatic selection mode, or null for the main branches."},
-		},
+		Attributes: attributes,
+	}
+}
+
+// portfolioSelectionDataSourceAttributes are the computed attributes of
+// portfolioSelectionModel.
+func portfolioSelectionDataSourceAttributes() map[string]schema.Attribute {
+	return map[string]schema.Attribute{
+		"projects": schema.SetNestedAttribute{Computed: true,
+			MarkdownDescription: "The selected project branches, or null for another selection mode.",
+			NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+				"key":    schema.StringAttribute{Computed: true, MarkdownDescription: "Key of the project."},
+				"branch": schema.StringAttribute{Computed: true, MarkdownDescription: "Name of the branch, or null for the main branch."},
+			}}},
+		"tags": schema.SetAttribute{Computed: true, ElementType: types.StringType,
+			MarkdownDescription: "The project tags that select the projects, or null for another selection mode."},
+		"organizations": schema.SetAttribute{Computed: true, ElementType: types.StringType,
+			MarkdownDescription: "Keys of the organizations that select the projects, or null for another selection mode."},
+		"regular_expression": schema.StringAttribute{Computed: true,
+			MarkdownDescription: "The regular expression that selects the projects, or null for another selection mode."},
+		"branch": schema.StringAttribute{Computed: true,
+			MarkdownDescription: "The branch of an automatic selection mode, or null for the main branches."},
 	}
 }
 
@@ -96,7 +110,13 @@ func (d *portfolioDataSource) Read(ctx context.Context, req datasource.ReadReque
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	d.setFrom(ctx, &config, portfolio, nil, &resp.Diagnostics)
+	tree, err := d.client.GetPortfolioTree(ctx, portfolio.ID)
+	if err != nil {
+		resp.Diagnostics.AddError("Cannot read the sub-portfolios of the portfolio "+portfolio.ID, err.Error()+userTokenHint)
+		return
+	}
+	// An empty prior map keys all the sub-portfolios by ID.
+	d.setFrom(ctx, &config, tree, portfolioModel{SubPortfolios: types.MapValueMust(subPortfolioType, nil)}, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}

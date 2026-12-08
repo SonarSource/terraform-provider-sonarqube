@@ -8,7 +8,10 @@ import (
 	"strconv"
 )
 
-const portfoliosPath = "/enterprises/portfolios"
+const (
+	portfoliosPath           = "/enterprises/portfolios"
+	portfolioHierarchiesPath = "/enterprises/portfolio-hierarchies"
+)
 
 // The project selection modes of a portfolio.
 const (
@@ -34,6 +37,9 @@ type Portfolio struct {
 	OrganizationIDs   []string           `json:"organizationIds"`
 	RegularExpression string             `json:"regularExpression"`
 	BranchKey         string             `json:"branchKey"`
+	// Children has the sub-portfolios only in the response of a hierarchy
+	// call or of GetPortfolioTree.
+	Children []Portfolio `json:"children"`
 }
 
 // PortfolioProject is a selected branch. ProjectID is the UUID of the project,
@@ -75,14 +81,16 @@ type portfolioBody struct {
 	OrganizationIDs   []string           `json:"organizationIds,omitempty"`
 	RegularExpression string             `json:"regularExpression,omitempty"`
 	BranchKey         *string            `json:"branchKey,omitempty"`
-	IsDraft           bool               `json:"isDraft"`
+	// IsDraft is nil in a sub-portfolio of a hierarchy request.
+	IsDraft *bool `json:"isDraft,omitempty"`
 }
 
 // body always has the selection: without it, the server ignores the fields of
 // the mode. A change of the selection clears the fields of the old mode, but an
 // update must send an empty branchKey to clear the branch.
 func (d PortfolioDefinition) body(enterpriseID string, update bool) portfolioBody {
-	body := portfolioBody{EnterpriseID: enterpriseID, Name: d.Name, Description: d.Description, Selection: d.Selection}
+	isDraft := false
+	body := portfolioBody{EnterpriseID: enterpriseID, Name: d.Name, Description: d.Description, Selection: d.Selection, IsDraft: &isDraft}
 	switch d.Selection {
 	case PortfolioSelectionProjects:
 		for _, id := range d.BranchIDs {
@@ -135,6 +143,57 @@ func (c *Client) ListPortfolios(ctx context.Context, enterpriseID string) ([]Por
 		}
 		return result.Portfolios, result.Page.Total, nil
 	})
+}
+
+// GetPortfolioTree reads a root portfolio with all its sub-portfolios. The API
+// answers 400 for a sub-portfolio.
+func (c *Client) GetPortfolioTree(ctx context.Context, id string) (*Portfolio, error) {
+	var result Portfolio
+	params := url.Values{"includeChildren": {"true"}}
+	if err := c.apiGet(ctx, portfoliosPath+"/"+url.PathEscape(id), params, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// SubPortfolio is a node of a hierarchy request. An empty ID makes a new
+// sub-portfolio. An existing one keeps its ID when it gets a new name or a new
+// parent.
+type SubPortfolio struct {
+	ID         string
+	Definition PortfolioDefinition
+	Children   []SubPortfolio
+}
+
+type hierarchyBody struct {
+	ID string `json:"id,omitempty"`
+	portfolioBody
+	Children []hierarchyBody `json:"children"`
+}
+
+func hierarchyBodies(children []SubPortfolio) []hierarchyBody {
+	bodies := make([]hierarchyBody, len(children))
+	for i, child := range children {
+		body := child.Definition.body("", false)
+		body.IsDraft = nil
+		bodies[i] = hierarchyBody{ID: child.ID, portfolioBody: body, Children: hierarchyBodies(child.Children)}
+	}
+	return bodies
+}
+
+// UpdatePortfolioHierarchy writes a root portfolio and its full tree of
+// sub-portfolios in one atomic call. It also writes the fields of the root: a
+// branch that the root definition does not have is cleared. The API deletes a
+// sub-portfolio that is not in the tree, with its children. Each children
+// array of the response has the order of the request.
+func (c *Client) UpdatePortfolioHierarchy(ctx context.Context, rootID, enterpriseID string, root PortfolioDefinition,
+	children []SubPortfolio) (*Portfolio, error) {
+	body := hierarchyBody{ID: rootID, portfolioBody: root.body(enterpriseID, false), Children: hierarchyBodies(children)}
+	var result Portfolio
+	if err := c.apiSend(ctx, http.MethodPut, portfolioHierarchiesPath+"/"+url.PathEscape(rootID), nil, body, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
 }
 
 // UpdatePortfolio changes a portfolio. The children of a root portfolio stay.

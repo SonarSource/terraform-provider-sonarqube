@@ -3,6 +3,7 @@ package cloud
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -35,10 +36,8 @@ func readPortfolioDataSource(t *testing.T, r *portfolioResource, attributes map[
 }
 
 func TestPortfolioDataSourceByName(t *testing.T) {
-	// Only the exact name matches.
-	// The list items have the full portfolio, so no GET follows.
-	twoMatches := fmt.Sprintf(`{"portfolios":[{"id":%q,"enterpriseId":"e","name":"Backend","selection":"regex","regularExpression":"^a"},`+
-		`{"id":"other","name":"Backend 2"}],"page":{"total":2}}`, thePortfolioID)
+	// Only the exact name matches. Then the data source reads the tree.
+	twoMatches := fmt.Sprintf(`{"portfolios":[{"id":%q,"name":"Backend"},{"id":"other","name":"Backend 2"}],"page":{"total":2}}`, thePortfolioID)
 	for _, tc := range []struct {
 		name, list, want string
 	}{
@@ -50,13 +49,16 @@ func TestPortfolioDataSourceByName(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f, r := newFakePortfolios(t)
 			f.list = tc.list
+			f.portfolio = map[string]any{"id": thePortfolioID, "enterpriseId": "e", "name": "Backend", "selection": "regex", "regularExpression": "^a",
+				"children": []any{map[string]any{"id": "child", "name": "API", "selection": "none"}}}
 			resp := readPortfolioDataSource(t, r, map[string]string{"enterprise_id": "e", "name": "Backend"})
 			if tc.want != "" {
 				providertest.AssertDiagnosticsContain(t, resp.Diagnostics, tc.want)
 				return
 			}
 			got := providertest.ReadModel[portfolioModel](t, resp.State)
-			if resp.Diagnostics.HasError() || got.ID.ValueString() != thePortfolioID || got.RegularExpression.ValueString() != "^a" {
+			if resp.Diagnostics.HasError() || got.ID.ValueString() != thePortfolioID || got.RegularExpression.ValueString() != "^a" ||
+				!strings.Contains(got.SubPortfolios.String(), `"child":{`) {
 				t.Errorf("state = %+v, diagnostics = %v", got, resp.Diagnostics)
 			}
 		})

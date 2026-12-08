@@ -30,7 +30,10 @@ type fakePortfolios struct {
 	portfolio  map[string]any
 	list       string
 	createCode int
-	bodies     map[string]map[string]any
+	// hierarchy, when set, is the response of the hierarchy PUT. Otherwise
+	// the response is the request, with an ID for each new sub-portfolio.
+	hierarchy string
+	bodies    map[string]map[string]any
 }
 
 func newFakePortfolios(t *testing.T) (*fakePortfolios, *portfolioResource) {
@@ -59,6 +62,14 @@ func (f *fakePortfolios) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == portfoliosPath && r.Method == http.MethodPost:
 		w.WriteHeader(f.createCode)
 		fmt.Fprintf(w, `{"id":%q}`, thePortfolioID)
+	case r.URL.Path == hierarchyPath && r.Method == http.MethodPut && f.hierarchy != "":
+		fmt.Fprint(w, f.hierarchy)
+	case r.URL.Path == hierarchyPath && r.Method == http.MethodPut:
+		raw, _ := json.Marshal(f.bodies["PUT "+hierarchyPath])
+		var response map[string]any
+		json.Unmarshal(raw, &response)
+		addIDs(response)
+		json.NewEncoder(w).Encode(response)
 	case r.URL.Path == portfoliosPath+"/not-a-uuid":
 		w.WriteHeader(http.StatusBadRequest)
 		fmt.Fprint(w, `{"message":"Invalid UUID string: not-a-uuid"}`)
@@ -76,7 +87,22 @@ func (f *fakePortfolios) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-const portfoliosPath = "/enterprises/portfolios"
+const (
+	portfoliosPath = "/enterprises/portfolios"
+	hierarchyPath  = "/enterprises/portfolio-hierarchies/" + thePortfolioID
+)
+
+// addIDs gives each new sub-portfolio of a hierarchy body the ID new-<name>.
+func addIDs(node map[string]any) {
+	children, _ := node["children"].([]any)
+	for _, child := range children {
+		c := child.(map[string]any)
+		if c["id"] == nil {
+			c["id"] = "new-" + c["name"].(string)
+		}
+		addIDs(c)
+	}
+}
 
 func portfolioSchema(t *testing.T) schema.Schema {
 	t.Helper()
@@ -259,24 +285,13 @@ func TestPortfolioConfigChecks(t *testing.T) {
 		want  string
 	}{
 		{"one branch for each project", duplicate, "Project project-a is selected more than once"},
-		{"one mode", twoModes, "These attributes cannot be configured together"},
+		{"one mode", twoModes, "More than one selection mode"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := &portfolioResource{}
 			config := tfsdk.Config{Schema: portfolioSchema(t), Raw: portfolioPlan(t, tc.model).Raw}
-			// The framework gives each validator its own response, and a
-			// validator can replace the diagnostics of its response.
-			req := resource.ValidateConfigRequest{Config: config}
-			var diagnostics diag.Diagnostics
 			var resp resource.ValidateConfigResponse
-			r.ValidateConfig(t.Context(), req, &resp)
-			diagnostics.Append(resp.Diagnostics...)
-			for _, v := range r.ConfigValidators(t.Context()) {
-				var resp resource.ValidateConfigResponse
-				v.ValidateResource(t.Context(), req, &resp)
-				diagnostics.Append(resp.Diagnostics...)
-			}
-			providertest.AssertDiagnosticsContain(t, diagnostics, tc.want)
+			(&portfolioResource{}).ValidateConfig(t.Context(), resource.ValidateConfigRequest{Config: config}, &resp)
+			providertest.AssertDiagnosticsContain(t, resp.Diagnostics, tc.want)
 		})
 	}
 }
@@ -346,10 +361,10 @@ func TestPortfolioLookupFailures(t *testing.T) {
 		call       func(*diag.Diagnostics)
 	}{
 		{"branches", "Cannot read the branches of the project project-a", func(d *diag.Diagnostics) {
-			r.findBranch(t.Context(), "project-a", types.StringNull(), d)
+			r.findBranch(t.Context(), "project-a", types.StringNull(), path.Root("projects"), d)
 		}},
 		{"enterprise organizations", "Cannot read the organizations of the enterprise e", func(d *diag.Diagnostics) {
-			r.organizationIDs(t.Context(), "e", organizations, d)
+			r.organizationIDs(t.Context(), "e", organizations, path.Root("organizations"), d)
 		}},
 		{"selected projects", "Cannot read the projects of the portfolio", func(d *diag.Diagnostics) {
 			r.projectEntries(t.Context(), []client.PortfolioProject{{ProjectID: projectAID, BranchID: projectAID}}, nil, d)

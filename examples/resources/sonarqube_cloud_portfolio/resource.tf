@@ -35,3 +35,25 @@ resource "sonarqube_cloud_portfolio" "libraries" {
   regular_expression = "^my-organization_lib-.*$"
   branch             = "develop"
 }
+
+# A root portfolio with sub-portfolios. parent names the key of another entry.
+resource "sonarqube_cloud_portfolio" "company" {
+  enterprise_id = data.sonarqube_cloud_enterprise.main.id
+  name          = "Company"
+
+  sub_portfolios = {
+    backend = {
+      name = "Backend"
+      tags = ["backend"]
+    }
+    payments = {
+      parent   = "backend"
+      name     = "Payments"
+      projects = [{ key = "my-organization_payments" }]
+    }
+    frontend = {
+      name = "Frontend"
+      tags = ["frontend"]
+    }
+  }
+}
