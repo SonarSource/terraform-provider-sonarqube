@@ -49,3 +49,4 @@ will also work on SonarQube Server when the provider supports it.
 | `sonarqube_cloud_dop_applications` | SonarQube Cloud | It lists the DevOps platform applications of a SonarQube Cloud instance, which an organization binding uses. SonarQube Server keeps DevOps platform integration settings instead, with a different schema. |
 | `sonarqube_cloud_quality_gate` | SonarQube Cloud | Same Cloud-specific gate identity and attributes as the resource. |
 | `sonarqube_cloud_enterprise` | SonarQube Cloud | Same reason as the resource. |
+| `sonarqube_cloud_portfolio` | SonarQube Cloud | Same reason as the resource. |
