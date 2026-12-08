@@ -324,4 +324,6 @@ permissions `admin`, `scan` and `provisioning`:
 * The API drops an unknown branch ID or organization ID, and it accepts a
   branch that is not long-lived. The provider checks them first.
 * A deleted project or branch disappears from the portfolio.
-* `ListPortfolios` returns root portfolios only. The sweeper uses it.
+* `ListPortfolios` returns root portfolios only. The sweeper uses it, and the
+  data source finds a portfolio by its name in the list, because names are not
+  unique. The provider does not use the `q` search.

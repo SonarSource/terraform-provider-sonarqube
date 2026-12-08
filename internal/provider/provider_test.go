@@ -242,6 +242,7 @@ func TestProviderRegistersItsDataSources(t *testing.T) {
 		"sonarqube_cloud_project_binding",
 		"sonarqube_cloud_quality_gate",
 		"sonarqube_cloud_enterprise",
+		"sonarqube_cloud_portfolio",
 	})
 
 	assertNames(t, "resources", resourceNames, []string{
