@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -16,6 +17,41 @@ import (
 // This file maps the selection attributes of sonarqube_cloud_portfolio to the
 // API and back. The API names projects by branch ID and organizations by
 // UUIDv4, and the configuration names them by key.
+
+// notFound gives the summary of a diagnostic for an object that is not found.
+func notFound(object string) string { return object + " not found" }
+
+// portfolioMapper holds the lookups that the portfolio resource and the
+// portfolio data source share.
+type portfolioMapper struct{ client *client.Client }
+
+// rootPortfolio reads a root portfolio by its UUID for an import or the data
+// source, or returns nil after an error. The hierarchy API manages the
+// sub-portfolios, so they are refused.
+func (m portfolioMapper) rootPortfolio(ctx context.Context, id string, diagnostics *diag.Diagnostics) *client.Portfolio {
+	portfolio, err := m.client.GetPortfolio(ctx, id)
+	// The API answers 400 for an ID that is not a UUID, and 404 for an unknown
+	// portfolio or one that the token user cannot read.
+	if client.IsStatus(err, http.StatusBadRequest) {
+		diagnostics.AddError("Invalid portfolio ID "+id, "The ID of a portfolio is a UUID.")
+		return nil
+	}
+	if errors.Is(err, client.ErrNotFound) {
+		diagnostics.AddError(notFound("Portfolio "+id),
+			"No portfolio has this ID, or the token user cannot read it."+userTokenHint)
+		return nil
+	}
+	if err != nil {
+		diagnostics.AddError(cannotReadPortfolio+id, err.Error()+userTokenHint)
+		return nil
+	}
+	if portfolio.ParentPortfolioID != nil && *portfolio.ParentPortfolioID != "" {
+		diagnostics.AddError("Portfolio "+id+" is not a root portfolio",
+			"Only root portfolios are supported. Use the root portfolio "+portfolio.RootPortfolioID+" instead.")
+		return nil
+	}
+	return portfolio
+}
 
 // selectionOf returns the mode of a plan. The config validators permit at most
 // one mode attribute.
@@ -36,7 +72,7 @@ func selectionOf(model portfolioModel) string {
 // definition turns the plan into what the API writes. The API drops an unknown
 // branch or organization and accepts a short-lived branch, so the lookups
 // refuse them first.
-func (r *portfolioResource) definition(ctx context.Context, plan portfolioModel, diagnostics *diag.Diagnostics) client.PortfolioDefinition {
+func (m portfolioMapper) definition(ctx context.Context, plan portfolioModel, diagnostics *diag.Diagnostics) client.PortfolioDefinition {
 	definition := client.PortfolioDefinition{
 		Name:              plan.Name.ValueString(),
 		Description:       plan.Description.ValueString(),
@@ -46,11 +82,11 @@ func (r *portfolioResource) definition(ctx context.Context, plan portfolioModel,
 	}
 	switch definition.Selection {
 	case client.PortfolioSelectionProjects:
-		definition.BranchIDs = r.branchIDs(ctx, plan.Projects, diagnostics)
+		definition.BranchIDs = m.branchIDs(ctx, plan.Projects, diagnostics)
 	case client.PortfolioSelectionTags:
 		diagnostics.Append(plan.Tags.ElementsAs(ctx, &definition.Tags, false)...)
 	case client.PortfolioSelectionOrganizations:
-		definition.OrganizationIDs = r.organizationIDs(ctx, plan.EnterpriseID.ValueString(), plan.Organizations, diagnostics)
+		definition.OrganizationIDs = m.organizationIDs(ctx, plan.EnterpriseID.ValueString(), plan.Organizations, diagnostics)
 	}
 	return definition
 }
@@ -59,7 +95,7 @@ func (r *portfolioResource) definition(ctx context.Context, plan portfolioModel,
 // project in the state, so that a main branch that the configuration names
 // keeps its name. SonarQube Cloud removes a deleted project or branch from the
 // portfolio, so the plan shows the change.
-func (r *portfolioResource) setFrom(ctx context.Context, model *portfolioModel, portfolio *client.Portfolio,
+func (m portfolioMapper) setFrom(ctx context.Context, model *portfolioModel, portfolio *client.Portfolio,
 	prior map[string]types.String, diagnostics *diag.Diagnostics) {
 	model.ID = types.StringValue(portfolio.ID)
 	model.EnterpriseID = types.StringValue(portfolio.EnterpriseID)
@@ -73,11 +109,11 @@ func (r *portfolioResource) setFrom(ctx context.Context, model *portfolioModel, 
 
 	switch portfolio.Selection {
 	case client.PortfolioSelectionProjects:
-		model.Projects = r.projectEntries(ctx, portfolio.Projects, prior, diagnostics)
+		model.Projects = m.projectEntries(ctx, portfolio.Projects, prior, diagnostics)
 	case client.PortfolioSelectionTags:
 		model.Tags = stringSet(ctx, portfolio.Tags, diagnostics)
 	case client.PortfolioSelectionOrganizations:
-		model.Organizations = stringSet(ctx, r.organizationKeys(ctx, portfolio.OrganizationIDs, diagnostics), diagnostics)
+		model.Organizations = stringSet(ctx, m.organizationKeys(ctx, portfolio.OrganizationIDs, diagnostics), diagnostics)
 	case client.PortfolioSelectionRegex:
 		model.RegularExpression = types.StringValue(portfolio.RegularExpression)
 	case client.PortfolioSelectionNone:
@@ -104,7 +140,7 @@ func projectBranches(ctx context.Context, set types.Set, diagnostics *diag.Diagn
 	return result
 }
 
-func (r *portfolioResource) branchIDs(ctx context.Context, set types.Set, diagnostics *diag.Diagnostics) []string {
+func (m portfolioMapper) branchIDs(ctx context.Context, set types.Set, diagnostics *diag.Diagnostics) []string {
 	var entries []portfolioProjectModel
 	diagnostics.Append(set.ElementsAs(ctx, &entries, false)...)
 	if diagnostics.HasError() {
@@ -114,7 +150,7 @@ func (r *portfolioResource) branchIDs(ctx context.Context, set types.Set, diagno
 	for i, entry := range entries {
 		keys[i] = entry.Key.ValueString()
 	}
-	found, err := r.client.FindProjectsByKey(ctx, "", keys)
+	found, err := m.client.FindProjectsByKey(ctx, "", keys)
 	if err != nil {
 		diagnostics.AddError("Cannot read the projects of the portfolio", err.Error())
 		return nil
@@ -123,11 +159,11 @@ func (r *portfolioResource) branchIDs(ctx context.Context, set types.Set, diagno
 	for _, entry := range entries {
 		key := entry.Key.ValueString()
 		if !slices.ContainsFunc(found, func(p client.Project) bool { return p.Key == key }) {
-			diagnostics.AddAttributeError(path.Root("projects"), "Project "+key+" not found",
+			diagnostics.AddAttributeError(path.Root("projects"), notFound("Project "+key),
 				"No project with this key was found. Check the key, and check that the token user can browse the project.")
 			continue
 		}
-		if branch, ok := r.findBranch(ctx, key, entry.Branch, diagnostics); ok {
+		if branch, ok := m.findBranch(ctx, key, entry.Branch, diagnostics); ok {
 			ids = append(ids, branch.ID)
 		}
 	}
@@ -136,8 +172,8 @@ func (r *portfolioResource) branchIDs(ctx context.Context, set types.Set, diagno
 
 // findBranch finds the branch of a projects entry: the main branch when the
 // name is null.
-func (r *portfolioResource) findBranch(ctx context.Context, key string, name types.String, diagnostics *diag.Diagnostics) (client.ProjectBranch, bool) {
-	branches, ok := r.listBranches(ctx, key, diagnostics)
+func (m portfolioMapper) findBranch(ctx context.Context, key string, name types.String, diagnostics *diag.Diagnostics) (client.ProjectBranch, bool) {
+	branches, ok := m.listBranches(ctx, key, diagnostics)
 	if !ok {
 		return client.ProjectBranch{}, false
 	}
@@ -152,7 +188,7 @@ func (r *portfolioResource) findBranch(ctx context.Context, key string, name typ
 		diagnostics.AddAttributeError(path.Root("projects"), "Project "+key+" has no main branch",
 			"The branch list of the project has no main branch.")
 	case i < 0:
-		diagnostics.AddAttributeError(path.Root("projects"), "Branch "+name.ValueString()+" of the project "+key+" not found",
+		diagnostics.AddAttributeError(path.Root("projects"), notFound("Branch "+name.ValueString()+" of the project "+key),
 			"The project has no branch with this name. Branch names are case-sensitive. An analysis of the branch makes it.")
 	case branches[i].Type != client.BranchTypeLong:
 		diagnostics.AddAttributeError(path.Root("projects"), "Branch "+branches[i].Name+" of the project "+key+" is not a long-lived branch",
@@ -165,8 +201,8 @@ func (r *portfolioResource) findBranch(ctx context.Context, key string, name typ
 
 // listBranches reads the branches of a project. A project that was deleted
 // since the last call has none.
-func (r *portfolioResource) listBranches(ctx context.Context, key string, diagnostics *diag.Diagnostics) ([]client.ProjectBranch, bool) {
-	branches, err := r.client.ListProjectBranches(ctx, key)
+func (m portfolioMapper) listBranches(ctx context.Context, key string, diagnostics *diag.Diagnostics) ([]client.ProjectBranch, bool) {
+	branches, err := m.client.ListProjectBranches(ctx, key)
 	if errors.Is(err, client.ErrNotFound) {
 		return nil, true
 	}
@@ -178,14 +214,14 @@ func (r *portfolioResource) listBranches(ctx context.Context, key string, diagno
 }
 
 // projectEntries finds the key and the branch name of each selected branch.
-func (r *portfolioResource) projectEntries(ctx context.Context, selected []client.PortfolioProject,
+func (m portfolioMapper) projectEntries(ctx context.Context, selected []client.PortfolioProject,
 	prior map[string]types.String, diagnostics *diag.Diagnostics) types.Set {
 	entries := []portfolioProjectModel{}
 	ids := make([]string, len(selected))
 	for i, s := range selected {
 		ids[i] = s.ProjectID
 	}
-	projects, err := r.client.FindProjectsByID(ctx, "", ids)
+	projects, err := m.client.FindProjectsByID(ctx, "", ids)
 	if err != nil {
 		diagnostics.AddError("Cannot read the projects of the portfolio", err.Error())
 		return types.SetNull(portfolioProjectType)
@@ -200,7 +236,7 @@ func (r *portfolioResource) projectEntries(ctx context.Context, selected []clien
 		}
 	}
 	for _, project := range projects {
-		branches, ok := r.listBranches(ctx, project.Key, diagnostics)
+		branches, ok := m.listBranches(ctx, project.Key, diagnostics)
 		if !ok {
 			return types.SetNull(portfolioProjectType)
 		}
@@ -263,20 +299,20 @@ func branchValue(branch client.ProjectBranch, prior types.String) types.String {
 
 // organizationIDs finds the UUIDv4 of each organization, and refuses one that
 // is not in the enterprise.
-func (r *portfolioResource) organizationIDs(ctx context.Context, enterpriseID string, set types.Set, diagnostics *diag.Diagnostics) []string {
+func (m portfolioMapper) organizationIDs(ctx context.Context, enterpriseID string, set types.Set, diagnostics *diag.Diagnostics) []string {
 	var keys []string
 	diagnostics.Append(set.ElementsAs(ctx, &keys, false)...)
 	if diagnostics.HasError() {
 		return nil
 	}
-	relations, err := r.client.ListEnterpriseOrganizationsOfEnterprise(ctx, enterpriseID)
+	relations, err := m.client.ListEnterpriseOrganizationsOfEnterprise(ctx, enterpriseID)
 	if err != nil {
 		diagnostics.AddError("Cannot read the organizations of the enterprise "+enterpriseID, err.Error()+userTokenHint)
 		return nil
 	}
 	var ids []string
 	for _, key := range keys {
-		org, ok := lookupOrganization(ctx, r.client, key, path.Root("organizations"), diagnostics)
+		org, ok := lookupOrganization(ctx, m.client, key, path.Root("organizations"), diagnostics)
 		if !ok {
 			continue
 		}
@@ -293,11 +329,11 @@ func (r *portfolioResource) organizationIDs(ctx context.Context, enterpriseID st
 
 // organizationKeys finds the key of each organization. An organization that
 // was deleted is left out.
-func (r *portfolioResource) organizationKeys(ctx context.Context, ids []string, diagnostics *diag.Diagnostics) []string {
+func (m portfolioMapper) organizationKeys(ctx context.Context, ids []string, diagnostics *diag.Diagnostics) []string {
 	if len(ids) == 0 {
 		return nil
 	}
-	organizations, err := r.client.FindOrganizationsByUUID(ctx, ids)
+	organizations, err := m.client.FindOrganizationsByUUID(ctx, ids)
 	if err != nil {
 		diagnostics.AddError("Cannot read the organizations of the portfolio", err.Error())
 		return nil

@@ -80,12 +80,27 @@ resource "sonarqube_cloud_portfolio" "test" {
 	onlyA := portfolio("First", `  projects = [{ key = sonarqube_project.a.key }]`)
 	bothProjects := portfolio("First", `  projects = [{ key = sonarqube_project.a.key }, { key = sonarqube_project.b.key }]`)
 	read := func() (*client.Portfolio, error) { return readPortfolio(t, id) }
+	byName := func(portfolioName, extra string) string {
+		return fmt.Sprintf(`
+data "sonarqube_cloud_portfolio" "by_name" {
+  enterprise_id = data.sonarqube_cloud_enterprise.test.id
+  name          = %q%s
+}
+`, portfolioName, extra)
+	}
+	// depends_on makes Terraform read by_name after it applies the resource.
+	dataSources := byName(name, "\n  depends_on = [sonarqube_cloud_portfolio.test]") + `
+data "sonarqube_cloud_portfolio" "by_id" {
+  id = sonarqube_cloud_portfolio.test.id
+}
+`
 
 	resource.Test(t, resource.TestCase{
 		PreCheck:                 func() { preCheckPortfolioEnterprise(t) },
 		ProtoV6ProviderFactories: acctest.ProtoV6ProviderFactories,
 		CheckDestroy: resource.ComposeAggregateTestCheckFunc(
 			acctest.CheckGone("portfolio "+name, read),
+			checkNoPortfolioNamed(t, enterprise, name),
 			acctest.CheckOrganizationsDeleted(t, organization)),
 		Steps: []resource.TestStep{
 			{
@@ -174,6 +189,39 @@ resource "sonarqube_cloud_portfolio" "test" {
 					checkPortfolio(t, &id, client.PortfolioSelectionNone, -1, ""),
 				),
 			},
+			{
+				Config: portfolio("Second", "") + dataSources,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttrPair("data.sonarqube_cloud_portfolio.by_id", "name", portfolioAddress, "name"),
+					resource.TestCheckResourceAttr("data.sonarqube_cloud_portfolio.by_id", "description", "Second"),
+					resource.TestCheckResourceAttrPair("data.sonarqube_cloud_portfolio.by_name", "id", portfolioAddress, "id"),
+					resource.TestCheckNoResourceAttr("data.sonarqube_cloud_portfolio.by_name", "projects"),
+				),
+			},
+			{
+				// The read by name uses the list item, so check that it has the selection.
+				Config: onlyA + dataSources,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("data.sonarqube_cloud_portfolio.by_name", "projects.#", "1"),
+					resource.TestCheckResourceAttrPair("data.sonarqube_cloud_portfolio.by_name", "projects.0.key", "sonarqube_project.a", "key"),
+					resource.TestCheckResourceAttrPair("data.sonarqube_cloud_portfolio.by_id", "projects.0.key", "sonarqube_project.a", "key"),
+				),
+			},
+			{
+				Config:      portfolio("Second", "") + byName(name+"-missing", ""),
+				ExpectError: regexp.MustCompile(`Portfolio .*-missing not found`),
+			},
+			{
+				// Names are not unique. The read waits for the second
+				// portfolio.
+				Config: portfolio("Second", "") + fmt.Sprintf(`
+resource "sonarqube_cloud_portfolio" "same_name" {
+  enterprise_id = data.sonarqube_cloud_enterprise.test.id
+  name          = %q
+}
+`, name) + byName(name, "\n  depends_on = [sonarqube_cloud_portfolio.same_name]"),
+				ExpectError: regexp.MustCompile(`More than one portfolio is named`),
+			},
 		},
 	})
 }
@@ -247,6 +295,27 @@ resource "sonarqube_cloud_portfolio" "test" {
 			},
 		},
 	})
+}
+
+// checkNoPortfolioNamed checks that the enterprise has no portfolio with the
+// name. A step makes a second portfolio with the name of the first.
+func checkNoPortfolioNamed(t *testing.T, enterpriseKey, name string) resource.TestCheckFunc {
+	return func(*terraform.State) error {
+		enterprise, err := acctest.Client().GetEnterpriseByKey(t.Context(), enterpriseKey)
+		if err != nil {
+			return err
+		}
+		portfolios, err := acctest.Client().ListPortfolios(t.Context(), enterprise.ID)
+		if err != nil {
+			return err
+		}
+		for _, p := range portfolios {
+			if p.Name == name {
+				return fmt.Errorf("the portfolio %s (%s) is not deleted", name, p.ID)
+			}
+		}
+		return nil
+	}
 }
 
 // readPortfolio reads the portfolio. Before the first apply, there is no
