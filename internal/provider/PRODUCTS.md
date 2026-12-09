@@ -36,6 +36,7 @@ will also work on SonarQube Server when the provider supports it.
 | `sonarqube_cloud_enterprise` | SonarQube Cloud | A SonarQube Cloud enterprise groups organizations under one license. SonarQube Server has no organizations and no enterprise entity. |
 | `sonarqube_cloud_enterprise_organization` | SonarQube Cloud | It attaches an organization to an enterprise. SonarQube Server has no organizations and no enterprise entity. |
 | `sonarqube_cloud_portfolio` | SonarQube Cloud | A SonarQube Cloud portfolio belongs to an enterprise, has a UUID and selects projects by organization too. A SonarQube Server portfolio has a key that the user sets, which is a required attribute and the import ID, and its selection modes are different. |
+| `sonarqube_cloud_portfolio_permissions` | SonarQube Cloud | It gives the `admin`, `edit` and `view` roles of a SonarQube Cloud portfolio, through the Cloud Web API v2, to a group by UUID or to a user by login. SonarQube Server portfolios use the permissions of the Server permission API. |
 
 ## Data sources
 
