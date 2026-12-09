@@ -24,10 +24,13 @@ func notFound(object string) string { return object + " not found" }
 // portfolio data source share.
 type portfolioMapper struct{ client *client.Client }
 
-// rootPortfolio reads a root portfolio by its UUID for an import or the data
-// source, or returns nil after an error. The hierarchy API manages the
-// sub-portfolios, so they are refused.
-func (m portfolioMapper) rootPortfolio(ctx context.Context, id string, diagnostics *diag.Diagnostics) *client.Portfolio {
+// onlyRootPortfolios is the reason of the resource and the data source: the
+// hierarchy of the root portfolio manages its sub-portfolios.
+const onlyRootPortfolios = "Only root portfolios are supported."
+
+// rootPortfolio reads a root portfolio by its UUID, or returns nil after an
+// error. It refuses a sub-portfolio, and reason tells why.
+func (m portfolioMapper) rootPortfolio(ctx context.Context, id, reason string, diagnostics *diag.Diagnostics) *client.Portfolio {
 	portfolio, err := m.client.GetPortfolio(ctx, id)
 	// The API answers 400 for an ID that is not a UUID, and 404 for an unknown
 	// portfolio or one that the token user cannot read.
@@ -46,7 +49,7 @@ func (m portfolioMapper) rootPortfolio(ctx context.Context, id string, diagnosti
 	}
 	if portfolio.ParentPortfolioID != nil && *portfolio.ParentPortfolioID != "" {
 		diagnostics.AddError("Portfolio "+id+" is not a root portfolio",
-			"Only root portfolios are supported. Use the root portfolio "+portfolio.RootPortfolioID+" instead.")
+			reason+" Use the root portfolio "+portfolio.RootPortfolioID+" instead.")
 		return nil
 	}
 	return portfolio

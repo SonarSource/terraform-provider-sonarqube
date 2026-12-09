@@ -45,7 +45,9 @@ subcategory: "
     "sonarqube_cloud_dop_applications"
     -}}
   DevOps platform bindings
-{{- else if eq .Name "sonarqube_cloud_portfolio"
+{{- else if or
+    (eq .Name "sonarqube_cloud_portfolio")
+    (eq .Name "sonarqube_cloud_portfolio_permissions")
     -}}
   Portfolios
 {{- end -}}

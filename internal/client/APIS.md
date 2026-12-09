@@ -333,3 +333,15 @@ permissions `admin`, `scan` and `provisioning`:
   sub-portfolios. It also writes the fields of the root, and it deletes a
   sub-portfolio that the tree does not have. A sub-portfolio with its ID keeps
   the ID when it moves. `includeChildren` is permitted only on a root.
+
+## Portfolio permissions (`portfolio_permissions.go`)
+
+| Function | Endpoint | Surface | Public or internal | SOT |
+| --- | --- | --- | --- | --- |
+| `GetPortfolioRoles` | `GET {api_url}/enterprises/portfolio-group-roles?portfolioId=&groupIds=`, `GET {api_url}/enterprises/portfolio-users?portfolioId=&userIds=` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No (403) |
+| `AddPortfolioRole` | `POST {api_url}/enterprises/portfolio-group-roles`, `POST {api_url}/enterprises/portfolio-users` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No (403) |
+| `RemovePortfolioRole` | `DELETE {api_url}/enterprises/portfolio-group-roles/{id}`, `DELETE {api_url}/enterprises/portfolio-users/{id}` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No (403) |
+| `FindPortfolioUserID` | `GET {api_url}/organizations/users?resourceType=portfolio&resourceId=&q=` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-organizations-external-1-0-3) | No (403) |
+
+* The roles are `admin`, `edit` and `view`, and each role is separate. A
+  remove takes the grant ID. A sub-portfolio gets the roles of its root.
