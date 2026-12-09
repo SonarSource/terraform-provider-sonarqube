@@ -28,7 +28,7 @@ func newFakePortfolioAPI(t *testing.T) *portfolioResource {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(answerPortfolioLookups))
 	t.Cleanup(srv.Close)
-	return &portfolioResource{client: providertest.NewCloudClient(srv)}
+	return &portfolioResource{portfolioMapper{client: providertest.NewCloudClient(srv)}}
 }
 
 // answerPortfolioLookups answers for two projects, their branches, and two

@@ -259,6 +259,7 @@ func (p *sonarqubeProvider) DataSources(_ context.Context) []func() datasource.D
 		cloud.NewProjectBindingDataSource,
 		cloud.NewQualityGateDataSource,
 		cloud.NewEnterpriseDataSource,
+		cloud.NewPortfolioDataSource,
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	_ "embed" // for the go:embed of the schema description
 	"errors"
-	"net/http"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
@@ -36,7 +35,7 @@ var (
 //go:embed portfolio_resource.md
 var portfolioDescription string
 
-type portfolioResource struct{ client *client.Client }
+type portfolioResource struct{ portfolioMapper }
 
 type portfolioModel struct {
 	ID                types.String `tfsdk:"id"`
@@ -253,21 +252,8 @@ func (r *portfolioResource) Delete(ctx context.Context, req resource.DeleteReque
 // ImportState takes the UUID of a root portfolio. The hierarchy API manages
 // the children, so this resource refuses them.
 func (r *portfolioResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	portfolio, err := r.client.GetPortfolio(ctx, req.ID)
-	// The API answers 400 for an ID that is not a UUID, and 404 for an unknown
-	// portfolio or one that the token user cannot read.
-	if errors.Is(err, client.ErrNotFound) || client.IsStatus(err, http.StatusBadRequest) {
-		resp.Diagnostics.AddError("Portfolio "+req.ID+" not found",
-			"The import ID must be the UUID of a portfolio that the token user can read."+userTokenHint)
-		return
-	}
-	if err != nil {
-		resp.Diagnostics.AddError("Cannot read the portfolio "+req.ID, err.Error()+userTokenHint)
-		return
-	}
-	if portfolio.ParentPortfolioID != nil && *portfolio.ParentPortfolioID != "" {
-		resp.Diagnostics.AddError("Portfolio "+req.ID+" is not a root portfolio",
-			"This resource manages root portfolios only. Import the root portfolio "+portfolio.RootPortfolioID+" instead.")
+	portfolio := r.rootPortfolio(ctx, req.ID, &resp.Diagnostics)
+	if portfolio == nil {
 		return
 	}
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), portfolio.ID)...)

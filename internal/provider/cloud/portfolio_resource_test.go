@@ -28,6 +28,7 @@ const thePortfolioID = "00000000-0000-4000-8000-0000000000f1"
 // body is kept by "METHOD path".
 type fakePortfolios struct {
 	portfolio  map[string]any
+	list       string
 	createCode int
 	bodies     map[string]map[string]any
 }
@@ -45,7 +46,7 @@ func newFakePortfolios(t *testing.T) (*fakePortfolios, *portfolioResource) {
 		f.serve(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	return f, &portfolioResource{client: providertest.NewCloudClient(srv)}
+	return f, &portfolioResource{portfolioMapper{client: providertest.NewCloudClient(srv)}}
 }
 
 func (f *fakePortfolios) serve(w http.ResponseWriter, r *http.Request) {
@@ -53,6 +54,8 @@ func (f *fakePortfolios) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == enterprisePath+"/e":
 		fmt.Fprint(w, `{"id":"e","key":"my-enterprise","name":"n"}`)
+	case r.URL.Path == portfoliosPath && r.Method == http.MethodGet && f.list != "":
+		fmt.Fprint(w, f.list)
 	case r.URL.Path == portfoliosPath && r.Method == http.MethodPost:
 		w.WriteHeader(f.createCode)
 		fmt.Fprintf(w, `{"id":%q}`, thePortfolioID)
@@ -222,8 +225,8 @@ func TestPortfolioImport(t *testing.T) {
 		parent         any
 	}{
 		{"root", thePortfolioID, "", nil},
-		{"child", thePortfolioID, "Import the root portfolio root-id instead", "parent-id"},
-		{"not a UUID", "not-a-uuid", "Portfolio not-a-uuid not found", nil},
+		{"child", thePortfolioID, "Use the root portfolio root-id instead", "parent-id"},
+		{"not a UUID", "not-a-uuid", "Invalid portfolio ID not-a-uuid", nil},
 		{"missing", "00000000-0000-4000-8000-000000000000", "not found", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -296,7 +299,7 @@ func newFailingPortfolios(t *testing.T, status int) *portfolioResource {
 		fmt.Fprint(w, `{"message":"failure"}`)
 	}))
 	t.Cleanup(srv.Close)
-	return &portfolioResource{client: providertest.NewCloudClient(srv)}
+	return &portfolioResource{portfolioMapper{client: providertest.NewCloudClient(srv)}}
 }
 
 // Each operation turns a failed API call into an error, and changes nothing.
@@ -405,7 +408,7 @@ func TestPortfolioCreateRefusedOrWithoutID(t *testing.T) {
 				fmt.Fprint(w, `{"id":"e"}`)
 			}))
 			t.Cleanup(srv.Close)
-			r := &portfolioResource{client: providertest.NewCloudClient(srv)}
+			r := &portfolioResource{portfolioMapper{client: providertest.NewCloudClient(srv)}}
 			resp := resource.CreateResponse{State: providertest.EmptyState(t, portfolioSchema(t))}
 			r.Create(t.Context(), resource.CreateRequest{Plan: portfolioPlan(t, nullPortfolioModel())}, &resp)
 			providertest.AssertDiagnosticsContain(t, resp.Diagnostics, tc.want)

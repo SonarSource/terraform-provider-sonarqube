@@ -1,0 +1,84 @@
+package cloud
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+
+	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	"github.com/SonarSource/terraform-provider-sonarqube/internal/provider/providertest"
+)
+
+func portfolioDataSourceSchema(t *testing.T) schema.Schema {
+	t.Helper()
+	var resp datasource.SchemaResponse
+	NewPortfolioDataSource().Schema(t.Context(), datasource.SchemaRequest{}, &resp)
+	return resp.Schema
+}
+
+// readPortfolioDataSource reads with the configuration of the attributes, and
+// returns the state.
+func readPortfolioDataSource(t *testing.T, r *portfolioResource, attributes map[string]string) datasource.ReadResponse {
+	t.Helper()
+	s := portfolioDataSourceSchema(t)
+	d := &portfolioDataSource{portfolioMapper: r.portfolioMapper}
+	resp := datasource.ReadResponse{State: tfsdk.State{Schema: s, Raw: providertest.EmptyState(t, portfolioSchema(t)).Raw}}
+	// The data source has the attributes of the resource, so the value of the
+	// resource schema has the type of the data source schema.
+	config := tfsdk.Config{Schema: s, Raw: providertest.SchemaValue(t, portfolioSchema(t), attributes)}
+	d.Read(t.Context(), datasource.ReadRequest{Config: config}, &resp)
+	return resp
+}
+
+func TestPortfolioDataSourceByName(t *testing.T) {
+	// Only the exact name matches.
+	// The list items have the full portfolio, so no GET follows.
+	twoMatches := fmt.Sprintf(`{"portfolios":[{"id":%q,"enterpriseId":"e","name":"Backend","selection":"regex","regularExpression":"^a"},`+
+		`{"id":"other","name":"Backend 2"}],"page":{"total":2}}`, thePortfolioID)
+	for _, tc := range []struct {
+		name, list, want string
+	}{
+		{"one exact match", twoMatches, ""},
+		{"no match", `{"portfolios":[{"id":"other","name":"Backend 2"}],"page":{"total":1}}`, "Portfolio Backend not found"},
+		{"two matches", `{"portfolios":[{"id":"a","name":"Backend"},{"id":"b","name":"Backend"}],"page":{"total":2}}`,
+			"These root portfolios of the enterprise have this name: a, b"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, r := newFakePortfolios(t)
+			f.list = tc.list
+			resp := readPortfolioDataSource(t, r, map[string]string{"enterprise_id": "e", "name": "Backend"})
+			if tc.want != "" {
+				providertest.AssertDiagnosticsContain(t, resp.Diagnostics, tc.want)
+				return
+			}
+			got := providertest.ReadModel[portfolioModel](t, resp.State)
+			if resp.Diagnostics.HasError() || got.ID.ValueString() != thePortfolioID || got.RegularExpression.ValueString() != "^a" {
+				t.Errorf("state = %+v, diagnostics = %v", got, resp.Diagnostics)
+			}
+		})
+	}
+}
+
+func TestPortfolioDataSourceByID(t *testing.T) {
+	f, r := newFakePortfolios(t)
+	f.portfolio = map[string]any{"id": thePortfolioID, "enterpriseId": "e", "name": "Backend", "selection": "none",
+		"rootPortfolioId": "root-id", "parentPortfolioId": "parent-id"}
+	resp := readPortfolioDataSource(t, r, map[string]string{"id": thePortfolioID})
+	providertest.AssertDiagnosticsContain(t, resp.Diagnostics, "Use the root portfolio root-id instead")
+
+	f.portfolio["parentPortfolioId"] = nil
+	resp = readPortfolioDataSource(t, r, map[string]string{"id": thePortfolioID})
+	if got := providertest.ReadModel[portfolioModel](t, resp.State); resp.Diagnostics.HasError() || got.EnterpriseID != types.StringValue("e") {
+		t.Errorf("state = %+v, diagnostics = %v", got, resp.Diagnostics)
+	}
+}
+
+func TestPortfolioDataSourceListFailure(t *testing.T) {
+	r := newFailingPortfolios(t, http.StatusForbidden)
+	resp := readPortfolioDataSource(t, r, map[string]string{"enterprise_id": "e", "name": "Backend"})
+	providertest.AssertDiagnosticsContain(t, resp.Diagnostics, "Cannot list the portfolios of the enterprise e")
+}
