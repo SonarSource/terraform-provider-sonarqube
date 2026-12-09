@@ -314,8 +314,10 @@ permissions `admin`, `scan` and `provisioning`:
 | --- | --- | --- | --- | --- |
 | `CreatePortfolio` | `POST {api_url}/enterprises/portfolios` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No (403) |
 | `GetPortfolio` | `GET {api_url}/enterprises/portfolios/{id}` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No (403) |
+| `GetPortfolioTree` | `GET {api_url}/enterprises/portfolios/{id}?includeChildren=true` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No (403) |
 | `ListPortfolios` | `GET {api_url}/enterprises/portfolios?enterpriseId=&pageIndex=&pageSize=` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No |
 | `UpdatePortfolio` | `PATCH {api_url}/enterprises/portfolios/{id}` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No (403) |
+| `UpdatePortfolioHierarchy` | `PUT {api_url}/enterprises/portfolio-hierarchies/{id}` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No (403) |
 | `DeletePortfolio` | `DELETE {api_url}/enterprises/portfolios/{id}` | Web API v2 | [Public](https://api-docs.sonarsource.com/sonarqube-cloud/default/public-sonarcloud-organizations-enterprises-external-1-2-0) | No (403) |
 
 * A portfolio selects branches by branch ID, and organizations by UUIDv4.
@@ -327,3 +329,7 @@ permissions `admin`, `scan` and `provisioning`:
 * `ListPortfolios` returns root portfolios only. The sweeper uses it, and the
   data source finds a portfolio by its name in the list, because names are not
   unique. The provider does not use the `q` search.
+* `UpdatePortfolioHierarchy` writes the root and the full tree of
+  sub-portfolios. It also writes the fields of the root, and it deletes a
+  sub-portfolio that the tree does not have. A sub-portfolio with its ID keeps
+  the ID when it moves. `includeChildren` is permitted only on a root.

@@ -13,8 +13,8 @@ import (
 	"github.com/SonarSource/terraform-provider-sonarqube/internal/client"
 )
 
-// This file maps the selection attributes of sonarqube_cloud_portfolio to the
-// API and back. The API names projects by branch ID and organizations by
+// This file maps the selection attributes of sonarqube_cloud_portfolio and of
+// its sub-portfolios to the API and back. The API names projects by branch ID and organizations by
 // UUIDv4, and the configuration names them by key.
 
 // notFound gives the summary of a diagnostic for an object that is not found.
@@ -52,9 +52,9 @@ func (m portfolioMapper) rootPortfolio(ctx context.Context, id string, diagnosti
 	return portfolio
 }
 
-// selectionOf returns the mode of a plan. The config validators permit at most
-// one mode attribute.
-func selectionOf(model portfolioModel) string {
+// selectionOf returns the mode of a plan. validateSelection permits at most one
+// mode attribute.
+func selectionOf(model portfolioSelectionModel) string {
 	switch {
 	case !model.Projects.IsNull():
 		return client.PortfolioSelectionProjects
@@ -68,47 +68,57 @@ func selectionOf(model portfolioModel) string {
 	return client.PortfolioSelectionNone
 }
 
-// definition turns the plan into what the API writes. The API drops an unknown
-// branch or organization and accepts a short-lived branch, so the lookups
-// refuse them first.
-func (m portfolioMapper) definition(ctx context.Context, plan portfolioModel, diagnostics *diag.Diagnostics) client.PortfolioDefinition {
+// definition turns the plan of the portfolio or the sub-portfolio at the path
+// into what the API writes. The API drops an unknown branch or organization
+// and accepts a short-lived branch, so the lookups refuse them first.
+func (m portfolioMapper) definition(ctx context.Context, enterpriseID string, name, description types.String,
+	s portfolioSelectionModel, at path.Path, diagnostics *diag.Diagnostics) client.PortfolioDefinition {
 	definition := client.PortfolioDefinition{
-		Name:              plan.Name.ValueString(),
-		Description:       plan.Description.ValueString(),
-		Selection:         selectionOf(plan),
-		RegularExpression: plan.RegularExpression.ValueString(),
-		Branch:            plan.Branch.ValueString(),
+		Name:              name.ValueString(),
+		Description:       description.ValueString(),
+		Selection:         selectionOf(s),
+		RegularExpression: s.RegularExpression.ValueString(),
+		Branch:            s.Branch.ValueString(),
 	}
 	switch definition.Selection {
 	case client.PortfolioSelectionProjects:
-		definition.BranchIDs = m.branchIDs(ctx, plan.Projects, diagnostics)
+		definition.BranchIDs = m.branchIDs(ctx, s.Projects, at.AtName("projects"), diagnostics)
 	case client.PortfolioSelectionTags:
-		diagnostics.Append(plan.Tags.ElementsAs(ctx, &definition.Tags, false)...)
+		diagnostics.Append(s.Tags.ElementsAs(ctx, &definition.Tags, false)...)
 	case client.PortfolioSelectionOrganizations:
-		definition.OrganizationIDs = m.organizationIDs(ctx, plan.EnterpriseID.ValueString(), plan.Organizations, diagnostics)
+		definition.OrganizationIDs = m.organizationIDs(ctx, enterpriseID, s.Organizations, at.AtName("organizations"), diagnostics)
 	}
 	return definition
 }
 
-// setFrom writes the portfolio into the model. prior holds the branch of each
-// project in the state, so that a main branch that the configuration names
-// keeps its name. SonarQube Cloud removes a deleted project or branch from the
-// portfolio, so the plan shows the change.
+// setFrom writes the portfolio into the model. prior is the state: its
+// branch names keep a main branch that the configuration names, and its
+// sub_portfolios keys keep the keys of the sub-portfolios. A null
+// sub_portfolios stays null. SonarQube Cloud removes a deleted project or
+// branch from the portfolio, so the plan shows the change.
 func (m portfolioMapper) setFrom(ctx context.Context, model *portfolioModel, portfolio *client.Portfolio,
-	prior map[string]types.String, diagnostics *diag.Diagnostics) {
+	prior portfolioModel, diagnostics *diag.Diagnostics) {
 	model.ID = types.StringValue(portfolio.ID)
 	model.EnterpriseID = types.StringValue(portfolio.EnterpriseID)
 	model.Name = types.StringValue(portfolio.Name)
 	model.Description = types.StringValue(portfolio.Description)
-	model.Projects = types.SetNull(portfolioProjectType)
-	model.Tags = types.SetNull(types.StringType)
-	model.Organizations = types.SetNull(types.StringType)
-	model.RegularExpression = types.StringNull()
-	model.Branch = types.StringNull()
+	m.setSelection(ctx, &model.portfolioSelectionModel, portfolio, prior.portfolioSelectionModel, diagnostics)
+	model.SubPortfolios = types.MapNull(subPortfolioType)
+	if !prior.SubPortfolios.IsNull() {
+		model.SubPortfolios = m.subPortfolios(ctx, portfolio.Children, prior.SubPortfolios, diagnostics)
+	}
+}
 
+// setSelection writes the selection of the portfolio into the model.
+func (m portfolioMapper) setSelection(ctx context.Context, model *portfolioSelectionModel, portfolio *client.Portfolio,
+	prior portfolioSelectionModel, diagnostics *diag.Diagnostics) {
+	*model = portfolioSelectionModel{
+		Projects: types.SetNull(portfolioProjectType), Tags: types.SetNull(types.StringType),
+		Organizations: types.SetNull(types.StringType), RegularExpression: types.StringNull(), Branch: types.StringNull(),
+	}
 	switch portfolio.Selection {
 	case client.PortfolioSelectionProjects:
-		model.Projects = m.projectEntries(ctx, portfolio.Projects, prior, diagnostics)
+		model.Projects = m.projectEntries(ctx, portfolio.Projects, projectBranches(ctx, prior.Projects, diagnostics), diagnostics)
 	case client.PortfolioSelectionTags:
 		model.Tags = stringSet(ctx, portfolio.Tags, diagnostics)
 	case client.PortfolioSelectionOrganizations:
@@ -139,7 +149,7 @@ func projectBranches(ctx context.Context, set types.Set, diagnostics *diag.Diagn
 	return result
 }
 
-func (m portfolioMapper) branchIDs(ctx context.Context, set types.Set, diagnostics *diag.Diagnostics) []string {
+func (m portfolioMapper) branchIDs(ctx context.Context, set types.Set, at path.Path, diagnostics *diag.Diagnostics) []string {
 	var entries []portfolioProjectModel
 	diagnostics.Append(set.ElementsAs(ctx, &entries, false)...)
 	if diagnostics.HasError() {
@@ -158,11 +168,11 @@ func (m portfolioMapper) branchIDs(ctx context.Context, set types.Set, diagnosti
 	for _, entry := range entries {
 		key := entry.Key.ValueString()
 		if !slices.ContainsFunc(found, func(p client.Project) bool { return p.Key == key }) {
-			diagnostics.AddAttributeError(path.Root("projects"), notFound("Project "+key),
+			diagnostics.AddAttributeError(at, notFound("Project "+key),
 				"No project with this key was found. Check the key, and check that the token user can browse the project.")
 			continue
 		}
-		if branch, ok := m.findBranch(ctx, key, entry.Branch, diagnostics); ok {
+		if branch, ok := m.findBranch(ctx, key, entry.Branch, at, diagnostics); ok {
 			ids = append(ids, branch.ID)
 		}
 	}
@@ -171,7 +181,8 @@ func (m portfolioMapper) branchIDs(ctx context.Context, set types.Set, diagnosti
 
 // findBranch finds the branch of a projects entry: the main branch when the
 // name is null.
-func (m portfolioMapper) findBranch(ctx context.Context, key string, name types.String, diagnostics *diag.Diagnostics) (client.ProjectBranch, bool) {
+func (m portfolioMapper) findBranch(ctx context.Context, key string, name types.String, at path.Path,
+	diagnostics *diag.Diagnostics) (client.ProjectBranch, bool) {
 	branches, ok := m.listBranches(ctx, key, diagnostics)
 	if !ok {
 		return client.ProjectBranch{}, false
@@ -184,13 +195,13 @@ func (m portfolioMapper) findBranch(ctx context.Context, key string, name types.
 	})
 	switch {
 	case i < 0 && name.IsNull():
-		diagnostics.AddAttributeError(path.Root("projects"), "Project "+key+" has no main branch",
+		diagnostics.AddAttributeError(at, "Project "+key+" has no main branch",
 			"The branch list of the project has no main branch.")
 	case i < 0:
-		diagnostics.AddAttributeError(path.Root("projects"), notFound("Branch "+name.ValueString()+" of the project "+key),
+		diagnostics.AddAttributeError(at, notFound("Branch "+name.ValueString()+" of the project "+key),
 			"The project has no branch with this name. Branch names are case-sensitive. An analysis of the branch makes it.")
 	case branches[i].Type != client.BranchTypeLong:
-		diagnostics.AddAttributeError(path.Root("projects"), "Branch "+branches[i].Name+" of the project "+key+" is not a long-lived branch",
+		diagnostics.AddAttributeError(at, "Branch "+branches[i].Name+" of the project "+key+" is not a long-lived branch",
 			"A portfolio can select only long-lived branches. The branch type is "+branches[i].Type+".")
 	default:
 		return branches[i], true
@@ -252,7 +263,8 @@ func branchValue(branch client.ProjectBranch, prior types.String) types.String {
 
 // organizationIDs finds the UUIDv4 of each organization, and refuses one that
 // is not in the enterprise.
-func (m portfolioMapper) organizationIDs(ctx context.Context, enterpriseID string, set types.Set, diagnostics *diag.Diagnostics) []string {
+func (m portfolioMapper) organizationIDs(ctx context.Context, enterpriseID string, set types.Set, at path.Path,
+	diagnostics *diag.Diagnostics) []string {
 	var keys []string
 	diagnostics.Append(set.ElementsAs(ctx, &keys, false)...)
 	if diagnostics.HasError() {
@@ -265,12 +277,12 @@ func (m portfolioMapper) organizationIDs(ctx context.Context, enterpriseID strin
 	}
 	var ids []string
 	for _, key := range keys {
-		org, ok := lookupOrganization(ctx, m.client, key, path.Root("organizations"), diagnostics)
+		org, ok := lookupOrganization(ctx, m.client, key, at, diagnostics)
 		if !ok {
 			continue
 		}
 		if !slices.ContainsFunc(relations, func(relation client.EnterpriseOrganization) bool { return relation.Matches(org) }) {
-			diagnostics.AddAttributeError(path.Root("organizations"), "Organization "+key+" is not in the enterprise",
+			diagnostics.AddAttributeError(at, "Organization "+key+" is not in the enterprise",
 				"A portfolio can select only organizations of its enterprise. Attach the organization with "+
 					"sonarqube_cloud_enterprise_organization first.")
 			continue
