@@ -270,6 +270,7 @@ func TestProviderRegistersItsDataSources(t *testing.T) {
 		"sonarqube_cloud_enterprise",
 		"sonarqube_cloud_enterprise_organization",
 		"sonarqube_cloud_portfolio",
+		"sonarqube_cloud_portfolio_permissions",
 	})
 }
 
