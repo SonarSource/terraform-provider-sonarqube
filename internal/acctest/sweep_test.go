@@ -16,6 +16,37 @@ import (
 
 const sweepOrganizationUUID = "00000000-0000-4000-8000-000000000001"
 
+// sweepPortfolios holds the portfolio list of each enterprise. Only the
+// enterprise e2 has portfolios.
+var sweepPortfolios = map[string]string{
+	"e1": `{"portfolios":[],"page":{"total":0}}`,
+	"e2": `{"portfolios":[{"id":"pf1","name":"tf-acc-test-1"},{"id":"pf2","name":"customer portfolio"}],"page":{"total":2}}`,
+}
+
+// serveSweepEnterprises answers the enterprise and portfolio API, and
+// records each deletion. It reports false for a request that it does not
+// know, which the caller reports as unexpected.
+func serveSweepEnterprises(w http.ResponseWriter, r *http.Request, deleted *[]string) bool {
+	path, method := r.URL.Path, r.Method
+	switch {
+	case path == "/enterprises/enterprises" && method == http.MethodGet:
+		fmt.Fprint(w, `[{"id":"e1","key":"tf-acc-test-ent-1"},{"id":"e2","key":"customer-enterprise"}]`)
+	case strings.HasPrefix(path, "/enterprises/enterprises/") && method == http.MethodDelete:
+		*deleted = append(*deleted, "enterprise "+strings.TrimPrefix(path, "/enterprises/enterprises/"))
+		w.WriteHeader(http.StatusNoContent)
+	case strings.HasPrefix(path, "/enterprises/enterprises/") && method == http.MethodGet:
+		w.WriteHeader(http.StatusNotFound)
+	case path == "/enterprises/portfolios" && method == http.MethodGet:
+		fmt.Fprint(w, sweepPortfolios[r.Form.Get("enterpriseId")])
+	case strings.HasPrefix(path, "/enterprises/portfolios/") && method == http.MethodDelete:
+		*deleted = append(*deleted, "portfolio "+strings.TrimPrefix(path, "/enterprises/portfolios/"))
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		return false
+	}
+	return true
+}
+
 // sweepServer answers the reads of the sweepers with one item that has the
 // prefix and one that does not, and records each deletion.
 func sweepServer(t *testing.T) (*httptest.Server, func() []string) {
@@ -36,13 +67,7 @@ func sweepServer(t *testing.T) (*httptest.Server, func() []string) {
 		case r.URL.Path == "/authentication/token-definitions/token-1" && r.Method == http.MethodDelete:
 			deleted = append(deleted, "token token-1")
 			w.WriteHeader(http.StatusNoContent)
-		case r.URL.Path == "/enterprises/enterprises" && r.Method == http.MethodGet:
-			fmt.Fprint(w, `[{"id":"e1","key":"tf-acc-test-ent-1"},{"id":"e2","key":"customer-enterprise"}]`)
-		case strings.HasPrefix(r.URL.Path, "/enterprises/enterprises/") && r.Method == http.MethodDelete:
-			deleted = append(deleted, "enterprise "+strings.TrimPrefix(r.URL.Path, "/enterprises/enterprises/"))
-			w.WriteHeader(http.StatusNoContent)
-		case strings.HasPrefix(r.URL.Path, "/enterprises/enterprises/") && r.Method == http.MethodGet:
-			w.WriteHeader(http.StatusNotFound)
+		case strings.HasPrefix(r.URL.Path, "/enterprises/") && serveSweepEnterprises(w, r, &deleted):
 		case r.URL.Path == "/api/organizations/search":
 			fmt.Fprint(w, `{"organizations":[{"key":"tf-acc-test-1"},{"key":"customer-org"}],"paging":{"total":2}}`)
 		case r.URL.Path == "/api/organizations/delete":
@@ -123,7 +148,7 @@ func TestSweepersDeleteOnlyWhatHasThePrefix(t *testing.T) {
 	got := deleted()
 	slices.Sort(got)
 	want := []string{"default profile p11", "enterprise e1", "gate q1", "group g1", "organization tf-acc-test-1",
-		"profile p1", "profile p4", "profile p5", "project tf-acc-test-1", "token token-1"}
+		"portfolio pf1", "profile p1", "profile p4", "profile p5", "project tf-acc-test-1", "token token-1"}
 	if !slices.Equal(got, want) {
 		t.Errorf("deleted %v, want %v", got, want)
 	}

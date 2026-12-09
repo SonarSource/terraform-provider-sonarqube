@@ -62,6 +62,34 @@ var sweepers = []sweeper{
 		},
 	},
 	{
+		// A test portfolio can be in an enterprise without the prefix, so
+		// the sweeper reads each enterprise that the token user can see.
+		name: "sonarqube_cloud_portfolio",
+		list: func(ctx context.Context, c *client.Client, _ string) ([]item, error) {
+			enterprises, err := c.ListEnterprises(ctx)
+			if err != nil {
+				return nil, err
+			}
+			var items []item
+			for _, enterprise := range enterprises {
+				// An enterprise that the token user cannot read stops only
+				// its own list.
+				portfolios, err := c.ListPortfolios(ctx, enterprise.ID)
+				if err != nil {
+					log.Printf("[WARN] Cannot list the portfolios of the enterprise %s: %v", enterprise.Key, err)
+					continue
+				}
+				for _, portfolio := range portfolios {
+					items = append(items, item{id: portfolio.ID, name: portfolio.Name})
+				}
+			}
+			return items, nil
+		},
+		delete: func(ctx context.Context, c *client.Client, _ string, it item) error {
+			return c.DeletePortfolio(ctx, it.id)
+		},
+	},
+	{
 		// The organizations of a deleted enterprise stay. The license of the
 		// enterprise is used up in all cases. The organization sweeper does not
 		// depend on this one, so that a token without access to the enterprise

@@ -8,8 +8,10 @@ ACCEPTANCE_LOG ?= acceptance-tests.log
 # Go counts a skipped test as a pass. A missing variable would thus give a
 # green run that tests nothing, so testacc fails when a test skips. These tests
 # can skip: the first until it has a second staging user (TFP-36), the second
-# when no enterprise license is set, because each run uses up one license.
-ALLOWED_SKIP := TestAccOrganizationPermissionsUserResource TestAccEnterpriseResource
+# when no enterprise license is set, because each run uses up one license, and
+# the third when SONARQUBE_TEST_PORTFOLIO_PROJECT is not set, because only an
+# analysis makes the branches that it needs.
+ALLOWED_SKIP := TestAccOrganizationPermissionsUserResource TestAccEnterpriseResource TestAccPortfolioResourceBranches
 
 # The tests that bind to GitLab Self-Managed need an instance that
 # scripts/gitlab-self-managed/start.sh starts. testacc leaves them out, and
