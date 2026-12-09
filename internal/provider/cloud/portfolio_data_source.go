@@ -105,7 +105,7 @@ func (d *portfolioDataSource) Read(ctx context.Context, req datasource.ReadReque
 	if config.ID.IsNull() {
 		portfolio = d.findByName(ctx, config.EnterpriseID.ValueString(), config.Name.ValueString(), &resp.Diagnostics)
 	} else {
-		portfolio = d.rootPortfolio(ctx, config.ID.ValueString(), &resp.Diagnostics)
+		portfolio = d.rootPortfolio(ctx, config.ID.ValueString(), onlyRootPortfolios, &resp.Diagnostics)
 	}
 	if resp.Diagnostics.HasError() {
 		return

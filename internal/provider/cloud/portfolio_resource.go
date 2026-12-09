@@ -298,7 +298,7 @@ func (r *portfolioResource) Delete(ctx context.Context, req resource.DeleteReque
 // sub-portfolio. When the root has sub-portfolios, an empty sub_portfolios
 // map makes Read fill it, keyed by sub-portfolio ID.
 func (r *portfolioResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	portfolio := r.rootPortfolio(ctx, req.ID, &resp.Diagnostics)
+	portfolio := r.rootPortfolio(ctx, req.ID, onlyRootPortfolios, &resp.Diagnostics)
 	if portfolio == nil {
 		return
 	}
