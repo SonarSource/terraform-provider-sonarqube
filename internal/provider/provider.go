@@ -233,6 +233,7 @@ func (p *sonarqubeProvider) Resources(_ context.Context) []func() resource.Resou
 		cloud.NewProjectPermissionsResource,
 		cloud.NewOrganizationQualityGateSettingsResource,
 		cloud.NewOrganizationAutomaticAnalysisResource,
+		cloud.NewOrganizationRemediationAgentResource,
 		cloud.NewOrganizationBindingResource,
 		cloud.NewOrganizationGitLabSelfManagedBindingResource,
 		shared.NewProjectResource,

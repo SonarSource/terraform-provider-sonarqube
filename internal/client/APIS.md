@@ -178,6 +178,30 @@ permissions `admin`, `scan` and `provisioning`:
   destroy resets the value. `api/settings/values` gives the default for an
   unknown organization, so the provider reads the organization first.
 
+## Remediation Agent (`remediation_agent.go`)
+
+| Function | Endpoint | Surface | Public or internal | SOT |
+| --- | --- | --- | --- | --- |
+| `GetOrganizationRemediationAgent` | `GET {api_url}/fix-suggestions/organization-configs/{organization_id}` | Web API v2 | Internal | Not checked |
+| `UpdateOrganizationRemediationAgent` | `PATCH {api_url}/fix-suggestions/organization-configs/{organization_id}` | Web API v2 | Internal | Not checked |
+
+* No public endpoint gives these settings, so the client uses this internal
+  one. The settings of the agent are under `codeReviewAgent`.
+* `{organization_id}` is the internal organization ID (`Organization.ID`),
+  not the UUID.
+* The patch takes a plain JSON partial body and writes only the fields that it
+  carries. The resource explains a 403 refusal of a write.
+* There is no reset. A destroy turns the settings off.
+* A read reports the pull request setting as `prWorkflowEnabled`, and as
+  `enabled`, its deprecated name. The client reads `prWorkflowEnabled` first,
+  and fails when both are missing. A patch writes `enabled`.
+* The endpoint refuses each write with a 403 when the organization is not
+  eligible, also a write that turns the settings off. A destroy then reads the
+  settings, and ends with a warning when the organization is not eligible.
+* While the organization is not eligible, a read reports the settings as off,
+  but the stored settings do not change: the agent is on again when the
+  organization is eligible again.
+
 ## Project bindings (`project_bindings.go`)
 
 | Function | Endpoint | Surface | Public or internal | SOT |
