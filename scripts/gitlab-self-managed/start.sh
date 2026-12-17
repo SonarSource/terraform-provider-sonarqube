@@ -28,7 +28,7 @@ network=tf-acc-gitlab
 gitlab=tf-acc-gitlab
 ngrok=tf-acc-gitlab-ngrok
 group=tf-acc-test-group
-gitlab_image=gitlab/gitlab-ce:latest
+gitlab_image=gitlab/gitlab-ce:19.6.4-ce.0
 ngrok_base_image=ngrok/ngrok:3-alpine
 ngrok_image=tf-acc-gitlab-ngrok:patched
 local_port=8929
@@ -83,8 +83,8 @@ start_instance() {
   # The configuration goes in an environment variable, so that nothing is
   # mounted. Docker Desktop and Rancher Desktop do not share every host
   # directory with their virtual machine.
-  # The image is the latest release. Docker does not pull a tag again when a copy
-  # exists, so --pull always keeps a local copy from going stale.
+  # Pin the release that includes the ExifTool fix. Docker does not pull a tag
+  # again when a copy exists, so --pull always keeps a local copy from going stale.
   docker run --detach --pull always --name "${gitlab}" --hostname gitlab --network "${network}" \
     --shm-size 256m --publish "127.0.0.1:${local_port}:80" \
     --env GITLAB_OMNIBUS_CONFIG="external_url '${url}'
@@ -177,7 +177,7 @@ SONARQUBE_TEST_GITLAB_SECOND_TOKEN=${second_token}
 SONARQUBE_TEST_GITLAB_REPOSITORY=${repositories[0]}
 SONARQUBE_TEST_GITLAB_SUBGROUP_REPOSITORY=${repositories[1]}
 EOF
-  # The image is the latest release, so a run says which one it used.
+  # Say which release this run actually started.
   version=$(curl --silent --max-time 10 --header "PRIVATE-TOKEN: ${first_token}" \
     "${url}/api/v4/version" | jq -r '.version // "unknown"' 2>/dev/null || echo unknown)
   echo "GitLab ${version} is ready at ${url}. The test variables are in ${env_file}."
