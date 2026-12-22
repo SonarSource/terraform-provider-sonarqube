@@ -159,5 +159,5 @@ jobs:
       - uses: SonarSource/release-github-actions/notify-failure@v1
         with:
           project-name: terraform-provider-sonarqube
-          slack-channel: C07NRJD637C # squad-dopex-ci-alerts as of 2026-12-21
+          slack-channel: C07NRJD637C
           needs: ${{ toJSON(needs) }}
