@@ -1,6 +1,7 @@
 package shared
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -45,8 +46,12 @@ func TestQualityProfileEditorResourceSchema(t *testing.T) {
 	}
 }
 
-// fakeProfile is a quality profile of the fake.
+// fakeProfile is a quality profile of the fake. key is its own key in
+// fakeEditors.profiles, copied there so that the fake can find a profile by
+// its key as fast as by its name and language, and so that the right that
+// editors map holds stays with the profile when a test renames it.
 type fakeProfile struct {
+	key            string
 	name, language string
 	builtIn        bool
 }
@@ -54,18 +59,32 @@ type fakeProfile struct {
 // fakeEditors serves the profiles of the organization my-org and their
 // editors. Like the server, the editor web services name a profile by its name
 // and language, the searches filter with q on a part of the name or login
-// without regard to case, and the writes do nothing when nothing changes.
+// without regard to case, and the writes do nothing when nothing changes. The
+// right of an editor belongs to the profile, not to its name, so editors maps
+// a profile key to its editors, and a rename alone never moves a right from
+// one bucket to another.
 type fakeEditors struct {
 	profiles map[string]*fakeProfile
 	groups   map[string]bool
 	users    map[string]bool
-	// editors maps "<name>/<language>" to the editors, as "group:<name>" or
+	// editors maps a profile key to its editors, as "group:<name>" or
 	// "user:<login>".
 	editors map[string]map[string]bool
 	// renameAfterLookup renames the profile "custom" after each of the next
 	// profile searches, to the next name, as someone could do between two
 	// calls.
 	renameAfterLookup []string
+	// swapRace controls a race between two custom profiles of the same
+	// language, "custom" and "custom2": after a profile search answers, a
+	// positive swapRace swaps their names once and then counts down, and a
+	// negative swapRace keeps swapping after every future search. This
+	// models an editor who holds the right on both profiles and renames them
+	// between a lookup and the call that follows it, so that the call
+	// reaches the wrong profile.
+	swapRace int
+	// swapCount makes each name that swapRace gives the tracked profile
+	// unique, so that a test can tell the identities apart.
+	swapCount int
 	// organizationGone makes each call answer that my-org does not exist.
 	// editorCallsOnly limits this to the editor calls, as if the organization
 	// was deleted after the lookup of the profile.
@@ -78,14 +97,32 @@ type fakeEditors struct {
 func newFakeEditors(t *testing.T) (*fakeEditors, *qualityProfileEditorResource) {
 	t.Helper()
 	f := &fakeEditors{
-		profiles: map[string]*fakeProfile{"custom": {name: "Back/end", language: "java"}, "core": {name: "Sonar way", language: "java", builtIn: true}},
-		groups:   map[string]bool{"devs": true, "devs-old": true},
-		users:    map[string]bool{"alice@github": true, "alice@github-2": true},
-		editors:  map[string]map[string]bool{},
+		profiles: map[string]*fakeProfile{
+			"custom":  {name: "Back/end", language: "java"},
+			"custom2": {name: "Frontend", language: "java"},
+			"core":    {name: "Sonar way", language: "java", builtIn: true},
+		},
+		groups:  map[string]bool{"devs": true, "devs-old": true},
+		users:   map[string]bool{"alice@github": true, "alice@github-2": true},
+		editors: map[string]map[string]bool{},
+	}
+	for key, p := range f.profiles {
+		p.key = key
 	}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
 	return f, &qualityProfileEditorResource{client: providertest.NewCloudClient(srv)}
+}
+
+// swap gives the profile "custom2" the current name of "custom", and gives
+// "custom" a new, unique name, as if an editor of both profiles renamed them
+// between a lookup of "custom" and the call that follows it.
+func (f *fakeEditors) swap() {
+	f.swapCount++
+	tracked, other := f.profiles["custom"], f.profiles["custom2"]
+	oldName := tracked.name
+	tracked.name = fmt.Sprintf("%s (race %d)", oldName, f.swapCount)
+	other.name = oldName
 }
 
 func (f *fakeEditors) serve(w http.ResponseWriter, r *http.Request) {
@@ -97,14 +134,7 @@ func (f *fakeEditors) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "search" {
-		profiles := []map[string]any{}
-		for key, p := range f.profiles {
-			profiles = append(profiles, map[string]any{"key": key, "name": p.name, "language": p.language, "isBuiltIn": p.builtIn})
-		}
-		writeJSON(w, map[string]any{"profiles": profiles})
-		if len(f.renameAfterLookup) > 0 {
-			f.profiles["custom"].name, f.renameAfterLookup = f.renameAfterLookup[0], f.renameAfterLookup[1:]
-		}
+		f.searchProfiles(w)
 		return
 	}
 	profile := f.find(r.Form.Get("qualityProfile"), r.Form.Get("language"))
@@ -134,6 +164,25 @@ func (f *fakeEditors) serve(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// searchProfiles answers a profile search, and then runs the renames that a
+// test asked for after a lookup.
+func (f *fakeEditors) searchProfiles(w http.ResponseWriter) {
+	profiles := []map[string]any{}
+	for key, p := range f.profiles {
+		profiles = append(profiles, map[string]any{"key": key, "name": p.name, "language": p.language, "isBuiltIn": p.builtIn})
+	}
+	writeJSON(w, map[string]any{"profiles": profiles})
+	if len(f.renameAfterLookup) > 0 {
+		f.profiles["custom"].name, f.renameAfterLookup = f.renameAfterLookup[0], f.renameAfterLookup[1:]
+	}
+	if f.swapRace != 0 {
+		f.swap()
+		if f.swapRace > 0 {
+			f.swapRace--
+		}
+	}
+}
+
 func (f *fakeEditors) find(name, language string) *fakeProfile {
 	for _, p := range f.profiles {
 		if p.name == name && p.language == language {
@@ -144,11 +193,10 @@ func (f *fakeEditors) find(name, language string) *fakeProfile {
 }
 
 func (f *fakeEditors) editorsOf(p *fakeProfile) map[string]bool {
-	key := p.name + "/" + p.language
-	if f.editors[key] == nil {
-		f.editors[key] = map[string]bool{}
+	if f.editors[p.key] == nil {
+		f.editors[p.key] = map[string]bool{}
 	}
-	return f.editors[key]
+	return f.editors[p.key]
 }
 
 // editor reads the group or the user of a write, and answers 404 when it does
@@ -257,7 +305,7 @@ func checkEditorLifecycle(t *testing.T, model qualityProfileEditorResourceModel,
 	if create.Diagnostics.HasError() {
 		t.Fatal(create.Diagnostics)
 	}
-	if !f.editors["Back/end/java"][editor] {
+	if !f.editors["custom"][editor] {
 		t.Fatalf("editors = %v", f.editors)
 	}
 	if got := providertest.ReadModel[qualityProfileEditorResourceModel](t, create.State); got.ID.ValueString() != id {
@@ -267,11 +315,10 @@ func checkEditorLifecycle(t *testing.T, model qualityProfileEditorResourceModel,
 		t.Error("the read changed the state")
 	}
 
-	// A rename does not break the resource.
+	// A rename does not break the resource: the right stays with the
+	// profile, not with its old name.
 	f.profiles["custom"].name = "Backend"
-	editors := f.editors["Back/end/java"]
-	f.editors["Backend/java"] = editors
-	delete(f.editors, "Back/end/java")
+	editors := f.editors["custom"]
 	if readEditor(t, r, create.State).Raw.IsNull() {
 		t.Fatal("the read did not find the editor of the renamed profile")
 	}
@@ -352,7 +399,7 @@ func TestQualityProfileEditorResourceImport(t *testing.T) {
 	t.Parallel()
 	f, r := newFakeEditors(t)
 	f.groups["team/a"] = true
-	f.editors["Back/end/java"] = map[string]bool{"group:team/a": true, "user:alice@github": true}
+	f.editors["custom"] = map[string]bool{"group:team/a": true, "user:alice@github": true}
 	s := qualityProfileEditorSchema(t)
 	for id, want := range map[string]qualityProfileEditorResourceModel{
 		"my-org/custom/group/team/a":      editorModel("custom", "team/a", ""),
@@ -386,15 +433,13 @@ func TestQualityProfileEditorResourceRenameDuringCall(t *testing.T) {
 		t.Fatal(create.Diagnostics)
 	}
 	f.renameAfterLookup = []string{"Renamed"}
-	f.editors["Renamed/java"] = f.editors["Back/end/java"]
 	if !readEditor(t, r, create.State).Raw.Equal(create.State.Raw) {
 		t.Error("the read did not find the editor after the rename")
 	}
 
 	f.renameAfterLookup = []string{"Renamed again"}
-	f.editors["Renamed again/java"] = f.editors["Renamed/java"]
 	deleteEditor(t, r, create.State)
-	if f.editors["Renamed again/java"]["group:devs"] {
+	if f.editors["custom"]["group:devs"] {
 		t.Error("the delete did not take the right after the rename")
 	}
 }
@@ -420,6 +465,51 @@ func TestQualityProfileEditorResourceRenameDuringEachCall(t *testing.T) {
 	deleteResp := &resource.DeleteResponse{State: create.State}
 	r.Delete(t.Context(), resource.DeleteRequest{State: create.State}, deleteResp)
 	providertest.AssertDiagnosticsContain(t, deleteResp.Diagnostics, "changed its name during the call")
+}
+
+// An editor who holds the right on two profiles of the same language can
+// rename the tracked one and give the second profile its old name between the
+// lookup of Delete and the removal call. The removal then reaches the second
+// profile, and the server answers success for it. Delete must not take that
+// as proof that the right is gone from the tracked profile: it must read the
+// tracked profile again by its key and check there.
+func TestQualityProfileEditorResourceRenameRaceOnDelete(t *testing.T) {
+	t.Parallel()
+
+	// The race happens once: the retry that withProfile already has reaches
+	// the tracked profile under its new name, and the right is really gone.
+	t.Run("race happens once", func(t *testing.T) {
+		t.Parallel()
+		f, r := newFakeEditors(t)
+		create := createEditor(t, r, editorModel("custom", "devs", ""))
+		if create.Diagnostics.HasError() {
+			t.Fatal(create.Diagnostics)
+		}
+		f.swapRace = 1
+		deleteEditor(t, r, create.State)
+		if f.editors["custom"]["group:devs"] {
+			t.Error("the editor kept the right on the tracked profile, although the delete reported success")
+		}
+	})
+
+	// The race happens on every lookup, so Delete can never confirm the
+	// removal on the tracked profile. It must report an error and keep the
+	// resource in the state, not report success while the right stays.
+	t.Run("race happens on every lookup", func(t *testing.T) {
+		t.Parallel()
+		f, r := newFakeEditors(t)
+		create := createEditor(t, r, editorModel("custom", "devs", ""))
+		if create.Diagnostics.HasError() {
+			t.Fatal(create.Diagnostics)
+		}
+		f.swapRace = -1
+		resp := &resource.DeleteResponse{State: create.State}
+		r.Delete(t.Context(), resource.DeleteRequest{State: create.State}, resp)
+		providertest.AssertDiagnosticsContain(t, resp.Diagnostics, "changed its name during the call")
+		if !f.editors["custom"]["group:devs"] {
+			t.Error("the test does not show the race: the tracked profile already lost the right")
+		}
+	})
 }
 
 func TestQualityProfileEditorResourceMissingOrganization(t *testing.T) {
