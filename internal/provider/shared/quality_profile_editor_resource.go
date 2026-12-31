@@ -209,14 +209,14 @@ func (r *qualityProfileEditorResource) Update(_ context.Context, _ resource.Upda
 		"Each attribute of sonarqube_quality_profile_editor replaces the resource. This is a fault in the provider.")
 }
 
-// verifyEditorRemoved confirms, after RemoveQualityProfileEditor already
-// answered success, that the editor lost the right on the profile with the
-// key. The editor web services identify a profile by its name and its
-// language, not by its key: between the lookup in withProfile and the remove
-// call, someone who can rename the tracked profile and give a second profile
-// of the same language the name that the call is about to use makes the call
-// remove the right of that other profile, and still answer success. So
-// verifyEditorRemoved reads the profile again by its key, which a rename
+// verifyEditorRemoved is a best-effort check, after RemoveQualityProfileEditor
+// already answered success, that the editor lost the right on the profile
+// with the key. The editor web services identify a profile by its name and
+// its language, not by its key: between the lookup in withProfile and the
+// remove call, someone who can rename the tracked profile and give a second
+// profile of the same language the name that the call is about to use makes
+// the call remove the right of that other profile, and still answer success.
+// So verifyEditorRemoved reads the profile again by its key, which a rename
 // does not change, and compares it with usedName and usedLanguage, the
 // identity that the call just used: a mismatch means the call did not reach
 // the tracked profile. It then asks client.HasQualityProfileEditor whether
@@ -226,7 +226,13 @@ func (r *qualityProfileEditorResource) Update(_ context.Context, _ resource.Upda
 // take, which is success. Any mismatch, or a right that still works, returns
 // an error that wraps client.ErrNotFound, not because the profile is
 // missing, but so that withProfile retries the whole call with the name that
-// is current now.
+// is current now. This catches a single swap, and a rename that stays in
+// place, which is what the tests exercise. It does not close the race for
+// good: because every editor web service names the profile, someone who
+// renames the two profiles repeatedly, and restores the names around each
+// read by key, can still make the removal and the search each reach a
+// different profile while both reads by key agree, so success here is not a
+// guarantee that the tracked profile lost the right.
 func (r *qualityProfileEditorResource) verifyEditorRemoved(ctx context.Context, organization, key, usedName, usedLanguage string,
 	editor client.PermissionPrincipal) error {
 	readTracked := func() (*client.QualityProfile, error) {
@@ -262,8 +268,9 @@ func (r *qualityProfileEditorResource) verifyEditorRemoved(ctx context.Context, 
 // call and the editor keeps the right. A refresh does not find the editor
 // there, so only a destroy with -refresh=false gets to this case. A
 // successful RemoveQualityProfileEditor is not proof enough, because the call
-// names the profile, not its key: verifyEditorRemoved checks that the right
-// is really gone from the profile with the key before Delete reports success.
+// names the profile, not its key: verifyEditorRemoved checks, as far as the
+// name-based web services allow, that the right is gone from the profile
+// with the key before Delete reports success.
 func (r *qualityProfileEditorResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
 	var state qualityProfileEditorResourceModel
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
